@@ -40,6 +40,9 @@ public class RawXmlPlugin : TemplatePlugin
         ["xml"] = "http://www.w3.org/XML/1998/namespace",
     };
 
+    private static readonly string NamespaceDeclarations =
+        string.Join(" ", KnownNamespaces.Where(kv => kv.Key != "xml").Select(kv => $"xmlns:{kv.Key}=\"{kv.Value}\""));
+
     public override Task SimpleTagReplacementsAsync(Tag tag, ScopeData data, TemplateContext context)
     {
         if (tag is not TextNodeTag textNodeTag)
@@ -75,8 +78,7 @@ public class RawXmlPlugin : TemplatePlugin
     /// </summary>
     public static List<OpenXmlElement> ParseFragment(string xmlContent)
     {
-        var declarations = string.Join(" ", KnownNamespaces.Where(kv => kv.Key != "xml").Select(kv => $"xmlns:{kv.Key}=\"{kv.Value}\""));
-        var wrapped = $"<w:body {declarations}>{xmlContent}</w:body>";
+        var wrapped = $"<w:body {NamespaceDeclarations}>{xmlContent}</w:body>";
 
         List<OpenXmlElement> children;
         try

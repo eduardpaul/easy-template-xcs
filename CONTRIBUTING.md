@@ -43,6 +43,7 @@ tools/Easy.Template.XCS.AbiGen   header -> generated binding tables
 bindings/                        node, wasm, python, dart; cli (the npm launcher of the command line)
 samples/packages                 demos that install the published packages
 tests/                           .NET tests, the C smoke test, fixtures shared by every language
+benchmarks/                      benchmarks, a growth report and the golden-output check
 eng/                             validation, Android, versioning and packaging scripts
 ```
 
@@ -91,6 +92,29 @@ Android (on Linux or macOS, with NDK r27d):
 bash eng/build-android.sh       # artifacts/native/jniLibs/{arm64-v8a,x86_64}/libeasytemplate.so
 bash eng/android-smoke.sh       # the C smoke test on the attached device or emulator, once per ABI
 ```
+
+## Measuring performance
+
+`benchmarks/Easy.Template.XCS.Benchmarks` has a scenario for each feature, at several sizes. It is not part of a release.
+
+```sh
+cd benchmarks/Easy.Template.XCS.Benchmarks
+dotnet run -c Release -f net11.0 -- growth                       # time and memory per size: what grows faster than its input?
+dotnet run -c Release -f net11.0 -- growth loop-rows,conditions  # only these scenarios
+dotnet run -c Release -f net11.0 -- --inProcess --job short --filter "*ScenarioBenchmarks*"   # BenchmarkDotNet
+dotnet run -c Release -f net11.0 -- golden <dir>                 # the output of every scenario, fixture and random template
+
+dotnet run -c Release -f net11.0 -- dump <dir>                   # templates and data, to time the builds the bindings use:
+node bindings.mjs native <dir> loop-rows,tags-paragraphs.1000
+node bindings.mjs wasm <dir> loop-rows,tags-paragraphs.1000
+```
+
+- `--inProcess` is needed on .NET 11, which BenchmarkDotNet 0.15 does not know yet.
+- An optimization does not change the output. Run `golden` before and after, and compare the two `manifest.sha256`.
+- In the `growth` report an exponent near 1 is in proportion, and near 2 is quadratic. In the Open XML SDK, children are
+  a linked list in one direction: `Remove()`, `InsertBeforeSelf()` and `PreviousSibling()` scan from the first child,
+  while `InsertAfterSelf()`, `AppendChild()` and removing the first child do not.
+- Measure on the WebAssembly build too: Mono interprets the code there, and is many times slower than the others.
 
 ## Adding a function to every language
 

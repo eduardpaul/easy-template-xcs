@@ -44,10 +44,11 @@ public class AttributesDelimiterSearcher
         if (node is null)
             return false;
 
-        if (!visitedNodes.Add(node))
+        if (!IsDrawingPropertiesNode(node))
             return false;
 
-        if (!IsDrawingPropertiesNode(node))
+        // the text search can send the iterator back, so a node may be met again
+        if (!visitedNodes.Add(node))
             return false;
 
         return !string.IsNullOrEmpty(XmlNodes.GetAttributeValue(node, DrawingDescriptionAttributeName));

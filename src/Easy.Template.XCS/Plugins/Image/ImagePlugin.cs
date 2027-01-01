@@ -1,3 +1,4 @@
+using System.IO.Packaging;
 using System.Security.Cryptography;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -26,6 +27,71 @@ public class ImagePlugin : TemplatePlugin
         /// Image parts already stored in the package, by content hash.
         /// </summary>
         public Dictionary<string, ImagePart>? MediaFilesByHash { get; set; }
+
+        /// <summary>
+        /// The relationships of each OOXML part that images were added to.
+        /// </summary>
+        public Dictionary<OpenXmlPart, PartRelationships> Relationships { get; } = new();
+    }
+
+    /// <summary>
+    /// Finds the relationships of a part without going through all of them for every image.
+    /// </summary>
+    private sealed class PartRelationships
+    {
+        private readonly OpenXmlPart part;
+        private readonly HashSet<string> ids = new(StringComparer.Ordinal);
+        private readonly Dictionary<ImagePart, string> images = new();
+
+        public PartRelationships(OpenXmlPart part)
+        {
+            this.part = part;
+        }
+
+        public string? FindImage(ImagePart imagePart)
+        {
+            // the relationship may have been removed by others
+            if (images.TryGetValue(imagePart, out var id) && part.TryGetPartById(id, out var existing) && ReferenceEquals(existing, imagePart))
+                return id;
+
+            foreach (var pair in part.Parts)
+            {
+                if (ReferenceEquals(pair.OpenXmlPart, imagePart))
+                    return images[imagePart] = pair.RelationshipId;
+            }
+            return null;
+        }
+
+        public void AddImage(ImagePart imagePart, string id)
+        {
+            images[imagePart] = id;
+            ids.Add(id);
+        }
+
+        public string GenerateId()
+        {
+            // links, other plugins and extensions add relationships too
+            if (ids.Count != part.Parts.Count() + part.ExternalRelationships.Count() + part.HyperlinkRelationships.Count() + part.DataPartReferenceRelationships.Count())
+                ReadIds();
+
+            var i = ids.Count + 1;
+            while (ids.Contains("rId" + i))
+                i++;
+            return "rId" + i;
+        }
+
+        private void ReadIds()
+        {
+            ids.Clear();
+            foreach (var pair in part.Parts)
+                ids.Add(pair.RelationshipId);
+            foreach (var rel in part.ExternalRelationships)
+                ids.Add(rel.Id);
+            foreach (var rel in part.HyperlinkRelationships)
+                ids.Add(rel.Id);
+            foreach (var rel in part.DataPartReferenceRelationships)
+                ids.Add(rel.Id);
+        }
     }
 
     public override Task SimpleTagReplacementsAsync(Tag tag, ScopeData data, TemplateContext context)
@@ -45,7 +111,7 @@ public class ImagePlugin : TemplatePlugin
 
         // add the image file into the package
         var imagePart = GetOrAddImagePart(context, content);
-        var relId = GetOrAddRelationship(context.CurrentPart, imagePart);
+        var relId = GetOrAddRelationship(context, imagePart);
 
         // generate a unique image ID
         var imageId = GetNextImageId(context);
@@ -107,7 +173,10 @@ public class ImagePlugin : TemplatePlugin
         if (pluginContext.MediaFilesByHash.TryGetValue(hash, out var imagePart))
             return imagePart;
 
-        imagePart = context.CurrentPart.AddNewPart<ImagePart>(content.Format!, GenerateRelId(context.CurrentPart));
+        var relationships = GetRelationships(context);
+        var relId = relationships.GenerateId();
+        imagePart = AddImagePart(context, content.Format!, relId);
+        relationships.AddImage(imagePart, relId);
         using (var stream = new MemoryStream(content.Source!, writable: false))
         {
             imagePart.FeedData(stream);
@@ -117,34 +186,45 @@ public class ImagePlugin : TemplatePlugin
         return imagePart;
     }
 
-    private static string GetOrAddRelationship(OpenXmlPart part, ImagePart imagePart)
+    private static ImagePart AddImagePart(TemplateContext context, string format, string relId)
     {
-        foreach (var pair in part.Parts)
+        var docx = context.Docx;
+        var compression = docx.CompressionOption;
+        try
         {
-            if (ReferenceEquals(pair.OpenXmlPart, imagePart))
-                return pair.RelationshipId;
+            // These formats are compressed already. Trying again takes most of the time a photo needs and saves nothing.
+            if (format is MimeType.Png or MimeType.Jpeg or MimeType.Gif)
+                docx.CompressionOption = CompressionOption.NotCompressed;
+            return context.CurrentPart.AddNewPart<ImagePart>(format, relId);
         }
-
-        part.AddPart(imagePart, GenerateRelId(part));
-        return part.GetIdOfPart(imagePart);
+        finally
+        {
+            docx.CompressionOption = compression;
+        }
     }
 
-    private static string GenerateRelId(OpenXmlPart part)
+    private string GetOrAddRelationship(TemplateContext context, ImagePart imagePart)
     {
-        var existingIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var pair in part.Parts)
-            existingIds.Add(pair.RelationshipId);
-        foreach (var rel in part.ExternalRelationships)
-            existingIds.Add(rel.Id);
-        foreach (var rel in part.HyperlinkRelationships)
-            existingIds.Add(rel.Id);
-        foreach (var rel in part.DataPartReferenceRelationships)
-            existingIds.Add(rel.Id);
+        var relationships = GetRelationships(context);
+        var relId = relationships.FindImage(imagePart);
+        if (relId is null)
+        {
+            relId = relationships.GenerateId();
+            context.CurrentPart.AddPart(imagePart, relId);
+            relationships.AddImage(imagePart, relId);
+        }
+        return relId;
+    }
 
-        var i = existingIds.Count + 1;
-        while (existingIds.Contains("rId" + i))
-            i++;
-        return "rId" + i;
+    private PartRelationships GetRelationships(TemplateContext context)
+    {
+        var relationships = GetPluginContext(context).Relationships;
+        if (!relationships.TryGetValue(context.CurrentPart, out var partRelationships))
+        {
+            partRelationships = new PartRelationships(context.CurrentPart);
+            relationships[context.CurrentPart] = partRelationships;
+        }
+        return partRelationships;
     }
 
     private int GetNextImageId(TemplateContext context)

@@ -29,6 +29,8 @@ public class TagParser
     {
         var tags = new List<Tag>();
 
+        SplitTextNodesWithManyTags(delimiterMarks);
+
         DelimiterMark? openedTextDelimiter = null;
         DelimiterMark? openedAttributeDelimiter = null;
 
@@ -48,6 +50,105 @@ public class TagParser
         }
 
         return tags;
+    }
+
+    /// <summary>
+    /// Give each tag its own text node, when a text node has more than one of them.
+    ///
+    /// This is what <see cref="NormalizeTextTagNodes"/> does for a single tag. That copies the rest of the text for each
+    /// tag, which takes quadratic time and memory when many tags are in the same node.
+    /// </summary>
+    private void SplitTextNodesWithManyTags(IReadOnlyList<DelimiterMark> delimiterMarks)
+    {
+        var start = 0;
+        while (start < delimiterMarks.Count)
+        {
+            if (delimiterMarks[start] is not TextNodeDelimiterMark first)
+            {
+                start++;
+                continue;
+            }
+
+            // the delimiters in the same text node
+            var end = start + 1;
+            while (end < delimiterMarks.Count && delimiterMarks[end] is TextNodeDelimiterMark mark && mark.XmlTextNode == first.XmlTextNode)
+                end++;
+
+            // the tag of a closing delimiter without an opening one, or the other way around, started or ends in another node
+            var firstOpen = first.IsOpen ? start : start + 1;
+            var tagsCount = (end - firstOpen) / 2;
+            var areTags = true;
+            for (var i = firstOpen; i < end; i++)
+                areTags &= delimiterMarks[i].IsOpen == ((i - firstOpen) % 2 == 0);
+
+            if (tagsCount > 1 && areTags)
+                SplitTextNode(first.XmlTextNode, delimiterMarks, start, firstOpen, tagsCount);
+
+            start = end;
+        }
+    }
+
+    private void SplitTextNode(Text textNode, IReadOnlyList<DelimiterMark> delimiterMarks, int start, int firstOpen, int tagsCount)
+    {
+        var text = textNode.Text;
+        OfficeMarkup.Modify.SetSpacePreserveAttribute(textNode);
+
+        Text? lastPiece = null;
+        var position = 0;
+
+        // Add the text up to the specified index as a new node. The end of the text stays in the original one.
+        Text AddPiece(int endIndex)
+        {
+            var piece = textNode;
+            if (endIndex < text.Length)
+            {
+                piece = (Text)textNode.CloneNode(true);
+                piece.Text = text.Substring(position, endIndex - position);
+                if (lastPiece is null)
+                    textNode.InsertBeforeSelf(piece);
+                else
+                    lastPiece.InsertAfterSelf(piece);
+                lastPiece = piece;
+            }
+            else
+            {
+                textNode.Text = text.Substring(position);
+            }
+            position = endIndex;
+            return piece;
+        }
+
+        for (var i = 0; i < tagsCount; i++)
+        {
+            var open = (TextNodeDelimiterMark)delimiterMarks[firstOpen + (i * 2)];
+            var close = (TextNodeDelimiterMark)delimiterMarks[firstOpen + (i * 2) + 1];
+
+            if (open.Index > position)
+            {
+                var textBefore = AddPiece(open.Index);
+                if (i == 0 && firstOpen > start)
+                {
+                    var previousClose = (TextNodeDelimiterMark)delimiterMarks[start];
+                    previousClose.XmlTextNode = textBefore;
+                    previousClose.IsTrimmed = previousClose.Index + delimiters.TagEnd.Length == textBefore.Text.Length;
+                }
+            }
+
+            var tagStart = open.Index;
+            var tagNode = AddPiece(close.Index + delimiters.TagEnd.Length);
+            open.XmlTextNode = tagNode;
+            close.XmlTextNode = tagNode;
+            open.Index = 0;
+            open.IsTrimmed = tagNode != textNode;
+            close.Index -= tagStart;
+        }
+
+        // an opening delimiter whose tag ends in another node
+        for (var i = firstOpen + (tagsCount * 2); i < delimiterMarks.Count && delimiterMarks[i] is TextNodeDelimiterMark rest && rest.XmlTextNode == textNode; i++)
+            rest.Index -= position;
+
+        if (position < text.Length)
+            textNode.Text = text.Substring(position);
     }
 
     private DelimiterMark? ProcessDelimiter(IReadOnlyList<DelimiterMark> delimiterMarks, int i, DelimiterMark? openedDelimiter, List<Tag> tags)
@@ -129,7 +230,8 @@ public class TagParser
 
         // normalize the underlying xml structure
         // (make sure the tag's node only includes the tag's text)
-        NormalizeTextTagNodes(openDelimiter, closeDelimiter, closeDelimiterIndex, allDelimiters);
+        if (!openDelimiter.IsTrimmed)
+            NormalizeTextTagNodes(openDelimiter, closeDelimiter, closeDelimiterIndex, allDelimiters);
 
         // create the tag
         return new TextNodeTag
@@ -189,7 +291,7 @@ public class TagParser
         }
 
         // trim end
-        if (closeDelimiter.Index < (endTextNode.Text?.Length ?? 0) - 1)
+        if (!closeDelimiter.IsTrimmed && closeDelimiter.Index < (endTextNode.Text?.Length ?? 0) - 1)
         {
             endTextNode = OfficeMarkup.Modify.SplitTextNode(endTextNode, closeDelimiter.Index + delimiters.TagEnd.Length, true);
             if (sameNode)

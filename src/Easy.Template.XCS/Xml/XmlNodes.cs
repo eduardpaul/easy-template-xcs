@@ -84,23 +84,46 @@ public static class XmlNodes
     /// Remove sibling nodes between 'from' and 'to' excluding both.
     /// Returns the removed nodes.
     /// </summary>
-    public static List<OpenXmlElement> RemoveSiblings(OpenXmlElement from, OpenXmlElement to)
+    public static List<OpenXmlElement> RemoveSiblings(OpenXmlElement from, OpenXmlElement to) => RemoveSiblingsUntil(from, to);
+
+    /// <summary>
+    /// The same as <see cref="RemoveSiblings"/>, where null is the end of the siblings.
+    /// </summary>
+    internal static List<OpenXmlElement> RemoveSiblingsUntil(OpenXmlElement from, OpenXmlElement? to)
     {
         var removed = new List<OpenXmlElement>();
         if (from == to)
             return removed;
 
-        var current = from.NextSibling();
-        while (current != null && current != to)
+        for (var current = from.NextSibling(); current != null && current != to; current = current.NextSibling())
+            removed.Add(current);
+
+        // Removing a node takes a scan of all the siblings before it, unless it is the first one. So for more than a few
+        // nodes it is faster to take out everything up to the last of them, and put back what should have stayed.
+        var parent = from.Parent;
+        List<OpenXmlElement>? keep = null;
+        if (removed.Count > MaxRemovedOneByOne)
         {
-            var removeMe = current;
-            current = current.NextSibling();
-            removeMe.Remove();
-            removed.Add(removeMe);
+            keep = new List<OpenXmlElement>();
+            for (var current = parent!.FirstChild; current != from; current = current!.NextSibling())
+                keep.Add(current!);
+            keep.Add(from);
+            keep.ForEach(node => node.Remove());
+        }
+
+        removed.ForEach(node => node.Remove());
+
+        if (keep != null)
+        {
+            // the first child can be preceded without a scan, other nodes cannot
+            for (var i = keep.Count - 1; i >= 0; i--)
+                parent!.PrependChild(keep[i]);
         }
 
         return removed;
     }
+
+    private const int MaxRemovedOneByOne = 10;
 
     public static void InsertBefore(OpenXmlElement newNode, OpenXmlElement referenceNode)
     {

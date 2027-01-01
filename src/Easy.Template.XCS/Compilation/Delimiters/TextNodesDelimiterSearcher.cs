@@ -21,7 +21,7 @@ public class TextNodesDelimiterSearcher
     /// <summary>
     /// The list of text nodes containing the delimiter characters of the current match.
     /// </summary>
-    private List<Text> matchOpenNodes = new();
+    private readonly List<Text> matchOpenNodes = new();
 
     /// <summary>
     /// The index of the first character of the current delimiter match, in the text node it
@@ -62,7 +62,7 @@ public class TextNodesDelimiterSearcher
     private void ResetMatch()
     {
         lookForDelimiterIndex = 0;
-        matchOpenNodes = new List<Text>();
+        matchOpenNodes.Clear();
         firstMatchIndex = -1;
     }
 
@@ -98,10 +98,20 @@ public class TextNodesDelimiterSearcher
         while (textIndex < node.Text.Length)
         {
             var delimiterPattern = lookForOpenDelimiter ? startDelimiter : endDelimiter;
-            var c = node.Text[textIndex];
+
+            // outside of a match, jump to the next place where one can start
+            if (firstMatchIndex == -1)
+            {
+                textIndex = node.Text.IndexOf(delimiterPattern[0], textIndex);
+                if (textIndex == -1)
+                {
+                    ResetMatch();
+                    return;
+                }
+            }
 
             // no match
-            if (c != delimiterPattern[lookForDelimiterIndex])
+            if (node.Text[textIndex] != delimiterPattern[lookForDelimiterIndex])
             {
                 (node, textIndex) = NoMatch(it, node, textIndex);
                 textIndex++;

@@ -23,6 +23,11 @@ public sealed class TextNodeDelimiterMark : DelimiterMark
     public override TagPlacement Placement => TagPlacement.TextNode;
 
     public required Text XmlTextNode { get; set; }
+
+    /// <summary>
+    /// Is there nothing but the tag of this delimiter in its text node, because the rest was already split off.
+    /// </summary>
+    internal bool IsTrimmed { get; set; }
 }
 
 public sealed class AttributeDelimiterMark : DelimiterMark

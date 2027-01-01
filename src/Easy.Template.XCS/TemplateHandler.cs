@@ -135,7 +135,8 @@ public class TemplateHandler
     /// </summary>
     public async Task<IReadOnlyList<Tag>> ParseTagsAsync(Stream templateFile, CancellationToken cancellationToken = default)
     {
-        var (docx, backing) = await Docx.LoadAsync(templateFile, isEditable: true, cancellationToken).ConfigureAwait(false);
+        // Not editable, although parsing splits text nodes: there is no result to write.
+        var (docx, backing) = await Docx.LoadAsync(templateFile, isEditable: false, cancellationToken).ConfigureAwait(false);
         using (backing)
         using (docx)
         {
@@ -273,8 +274,8 @@ public class TemplateHandler
                     await CallExtensionsAsync(options.Extensions.AfterCompilation, scopeData, context).ConfigureAwait(false);
                 }
 
-                // export the result
-                docx.Save();
+                // Disposing the document writes the result. Save() is not called first: it writes the whole package too,
+                // and reads it back, so every part would be serialized and compressed twice.
             }
 
             backing.Position = 0;
