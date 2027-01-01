@@ -14,7 +14,7 @@ name: Release
 
 on:
   push:
-    branches: [main, claude/hopeful-goodall-69r34x] # temporary: rehearse before merging
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
