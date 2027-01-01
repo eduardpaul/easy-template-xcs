@@ -11,6 +11,9 @@
     <Project Path="tests/Easy.Template.XCS.Interop.Tests/Easy.Template.XCS.Interop.Tests.csproj" />
     <Project Path="tests/Easy.Template.XCS.Abi.Tests/Easy.Template.XCS.Abi.Tests.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Easy.Template.XCS.Benchmarks/Easy.Template.XCS.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Easy.Template.XCS.AbiGen/Easy.Template.XCS.AbiGen.csproj" />
   </Folder>
