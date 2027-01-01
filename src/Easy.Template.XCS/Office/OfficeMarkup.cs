@@ -211,12 +211,46 @@ public static class OfficeMarkup
             if (containingParagraph != paragraph)
                 throw new ArgumentException("Node 'textNode' is not contained in the specified paragraph.");
 
+            var leftPara = DetachContentBefore(containingParagraph, textNode, removeTextNode);
+            containingParagraph.InsertBeforeSelf(leftPara);
+            return (leftPara, containingParagraph);
+        }
+
+        /// <summary>
+        /// Split the paragraph around the specified text node. The paragraph keeps what comes after it; the rest is
+        /// returned as a new paragraph with the same properties, which is not part of the document.
+        /// </summary>
+        internal static Paragraph DetachContentBefore(Paragraph paragraph, Text textNode, bool removeTextNode = true)
+        {
+            var (leftRun, rightRun) = SplitRunByTextNode(textNode, removeTextNode);
+
+            // create paragraph clone (left) and keep the original paragraph (right)
+            var leftPara = CloneWithoutContent(paragraph);
+            var firstParaChildIndex = leftPara.HasChildren ? 1 : 0;
+
+            // move all run nodes up to the original run (right), to the new paragraph (left)
+            var curChild = paragraph.ChildElements[firstParaChildIndex];
+            while (curChild != rightRun)
+            {
+                curChild.Remove();
+                leftPara.AppendChild(curChild);
+                curChild = paragraph.ChildElements[firstParaChildIndex];
+            }
+
+            // clean paragraphs - remove empty runs
+            RemoveEmptyRun(leftRun);
+            RemoveEmptyRun(rightRun);
+
+            return leftPara;
+        }
+
+        /// <summary>
+        /// Split the run around the specified text node. The original run (right) keeps what comes after it.
+        /// </summary>
+        internal static (Run Left, Run Right) SplitRunByTextNode(Text textNode, bool removeTextNode = true)
+        {
             var runNode = Query.ContainingRunNode(textNode)
                 ?? throw new ArgumentException("Node 'textNode' is not contained in a run.");
-
-            //
-            // 1. Split the run
-            //
 
             // create run clone (left) and keep the original run (right)
             var leftRun = (Run)runNode.CloneNode(false);
@@ -242,37 +276,25 @@ public static class OfficeMarkup
             if (removeTextNode)
                 textNode.Remove();
 
-            //
-            // 2. Split the paragraph
-            //
+            return (leftRun, rightRun);
+        }
 
-            // create paragraph clone (left) and keep the original paragraph (right)
-            var leftPara = (Paragraph)containingParagraph.CloneNode(false);
-            var rightPara = containingParagraph;
-            rightPara.InsertBeforeSelf(leftPara);
-
-            // copy props from original paragraph (preserve style)
-            var paragraphProps = rightPara.ChildElements.OfType<ParagraphProperties>().FirstOrDefault();
+        /// <summary>
+        /// A new paragraph with the same properties (preserve style).
+        /// </summary>
+        internal static Paragraph CloneWithoutContent(Paragraph paragraph)
+        {
+            var clone = (Paragraph)paragraph.CloneNode(false);
+            var paragraphProps = paragraph.ChildElements.OfType<ParagraphProperties>().FirstOrDefault();
             if (paragraphProps != null)
-                leftPara.AppendChild(paragraphProps.CloneNode(true));
+                clone.AppendChild(paragraphProps.CloneNode(true));
+            return clone;
+        }
 
-            // move all run nodes up to the original run (right), to the new paragraph (left)
-            var firstParaChildIndex = paragraphProps != null ? 1 : 0;
-            curChild = rightPara.ChildElements[firstParaChildIndex];
-            while (curChild != rightRun)
-            {
-                curChild.Remove();
-                leftPara.AppendChild(curChild);
-                curChild = rightPara.ChildElements[firstParaChildIndex];
-            }
-
-            // clean paragraphs - remove empty runs
-            if (Query.IsEmptyRun(leftRun))
-                leftRun.Remove();
-            if (Query.IsEmptyRun(rightRun))
-                rightRun.Remove();
-
-            return (leftPara, rightPara);
+        internal static void RemoveEmptyRun(Run run)
+        {
+            if (run.Parent != null && Query.IsEmptyRun(run))
+                run.Remove();
         }
 
         /// <summary>
