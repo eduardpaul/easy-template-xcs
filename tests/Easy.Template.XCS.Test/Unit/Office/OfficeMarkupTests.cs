@@ -168,7 +168,7 @@ public class OfficeMarkupTests
     }
 
     [Fact]
-    public void JoinParagraphs_MovesRunsOnly()
+    public void JoinParagraphs_MovesEverythingButTheProperties()
     {
         var first = new Paragraph(new ParagraphProperties(), new Run(new Text("1")));
         var second = new Paragraph(new ParagraphProperties(), new Run(new Text("2")), new BookmarkStart(), new Run(new Text("3")));
@@ -176,9 +176,8 @@ public class OfficeMarkupTests
         OfficeMarkup.Modify.JoinParagraphs(first, second);
 
         Assert.Equal("123", first.InnerText);
-        Assert.Equal(4, first.ChildElements.Count);
-        Assert.Equal(2, second.ChildElements.Count);
-        Assert.IsType<BookmarkStart>(second.ChildElements[1]);
+        Assert.Equal(["pPr", "r", "r", "bookmarkStart", "r"], first.ChildElements.Select(child => child.LocalName));
+        Assert.IsType<ParagraphProperties>(Assert.Single(second.ChildElements));
     }
 
     [Fact]
