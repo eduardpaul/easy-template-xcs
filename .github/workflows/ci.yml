@@ -96,8 +96,8 @@ jobs:
           path: artifacts/native/${{ matrix.rid }}
           if-no-files-found: error
 
-  # The WebAssembly build on the runtime that ships (Mono) and on the opt-in CoreCLR flavor, with the JavaScript
-  # binding tested on each. This is the job that catches code the browser cannot run.
+  # The WebAssembly build as it ships (Mono, compiled ahead of time) and on the opt-in CoreCLR flavor, with the
+  # JavaScript binding tested on each. This is the job that catches code the browser cannot run.
   wasm:
     name: wasm (${{ matrix.runtime }})
     runs-on: ubuntu-latest
@@ -114,8 +114,12 @@ jobs:
         with:
           node-version: 24
 
+      - name: WebAssembly tools, for ahead-of-time compilation
+        if: matrix.runtime == 'Mono'
+        run: dotnet workload install wasm-tools
+
       - name: Publish the WebAssembly build
-        run: dotnet publish src/Easy.Template.XCS.Wasm -c Release -p:EasyTemplateWasmRuntime=${{ matrix.runtime }}
+        run: dotnet publish src/Easy.Template.XCS.Wasm -c Release -p:EasyTemplateWasmRuntime=${{ matrix.runtime }} -p:EasyTemplateWasmAot=${{ matrix.runtime == 'Mono' }}
 
       - name: JavaScript binding
         working-directory: bindings/wasm

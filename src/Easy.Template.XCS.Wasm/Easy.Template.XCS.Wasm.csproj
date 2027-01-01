@@ -2,10 +2,14 @@
 
   <!--
     The WebAssembly transport: Easy.Template.XCS.Interop behind [JSExport] functions, for browsers and for JavaScript
-    runtimes without a native library (bindings/wasm wraps it). Needs no workload.
+    runtimes without a native library (bindings/wasm wraps it).
 
       dotnet publish src/Easy.Template.XCS.Wasm -c Release
         -> artifacts/wasm/_framework/   (dotnet.js, the runtime and the trimmed assemblies)
+
+    Ahead-of-time compilation: what ships is compiled to WebAssembly (EasyTemplateWasmAot, on for a release build), which
+    runs several times faster than the interpreter and is a larger download. It needs the wasm-tools workload
+    (dotnet workload install wasm-tools) and takes minutes. Other builds are interpreted, and need no workload.
 
     Runtime flavor: Mono is the .NET 11 default for browser-wasm and what ships. CoreCLR on WebAssembly is opt-in
     (-p:EasyTemplateWasmRuntime=CoreCLR); it was verified to load and run this library too. Do a clean build when
@@ -21,6 +25,8 @@
     <IsAotCompatible>true</IsAotCompatible>
 
     <UseMonoRuntime Condition="'$(EasyTemplateWasmRuntime)' == 'CoreCLR'">false</UseMonoRuntime>
+    <EasyTemplateWasmAot Condition="'$(EasyTemplateWasmAot)' == '' and '$(EasyTemplateRelease)' == 'true' and '$(EasyTemplateWasmRuntime)' != 'CoreCLR'">true</EasyTemplateWasmAot>
+    <RunAOTCompilation Condition="'$(EasyTemplateWasmAot)' == 'true'">true</RunAOTCompilation>
     <!-- Errors quote .NET's own messages (zip, XML); keep their text, as the native library does. -->
     <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <!-- Servers and CDNs compress on their own; skipping .br/.gz copies keeps the publish fast and the package small. -->
