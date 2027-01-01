@@ -54,13 +54,17 @@ eng/                             validation, Android, versioning and packaging s
 | NuGet package, .NET tool | `net11.0`, `net10.0` |
 | Native library, command line, Node packages, Python wheels | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64` (glibc 2.28), `osx-x64`, `osx-arm64` |
 | Native library for Android | `linux-bionic-arm64` (arm64-v8a), `linux-bionic-x64` (x86_64) |
-| WebAssembly | `browser-wasm`, on Mono (what ships) and on CoreCLR (`-p:EasyTemplateWasmRuntime=CoreCLR`) |
+| WebAssembly | `browser-wasm`, on Mono (compiled ahead of time in what ships, interpreted in other builds) and on CoreCLR (`-p:EasyTemplateWasmRuntime=CoreCLR`) |
 
 ## Building and testing
 
 You need the .NET 11 SDK (`global.json` pins it), and the .NET 10 runtime to run the library's tests on both targets.
 Native AOT also needs the platform's C toolchain: the Visual Studio C++ build tools on Windows, clang on Linux, Xcode
-on macOS. The WebAssembly build needs no workload. The JavaScript tests need Node 24.
+on macOS. The JavaScript tests need Node 24.
+
+The WebAssembly build needs no workload, except when it is compiled ahead of time, as in a release: that needs
+`dotnet workload install wasm-tools` and takes several minutes (`-p:EasyTemplateWasmAot=true`, which
+`-p:EasyTemplateRelease=true` implies; add `-p:EasyTemplateWasmAot=false` for a release build without it).
 
 ```sh
 dotnet build Easy.Template.XCS.slnx -c Release               # warnings are errors

@@ -87,24 +87,27 @@ public class LoopContentStrategy : ILoopStrategy
         // both tags were in a single paragraph
         if (firstParagraph is Run beforeOpenTag && lastParagraph is Paragraph paragraph)
         {
-            if (middleParagraphs.TrueForAll(group => group.Count == 1))
+            if (middleParagraphs.TrueForAll(group => group.Count == 0 || group is [Paragraph]))
             {
-                MergeIntoParagraph(middleParagraphs, beforeOpenTag, paragraph);
+                MergeIntoParagraph(middleParagraphs, beforeOpenTag);
                 return;
             }
 
             // what comes before the opening tag gets a paragraph of its own
-            firstParagraph = OfficeMarkup.Modify.CloneWithoutContent(paragraph);
-            while (paragraph.FirstChild is { } child && child != beforeOpenTag)
+            var before = OfficeMarkup.Modify.CloneWithoutContent(paragraph);
+            for (var child = paragraph.FirstChild; child != null;)
             {
-                child.Remove();
+                var next = child == beforeOpenTag ? null : child.NextSibling();
                 if (child is not ParagraphProperties)
-                    firstParagraph.AppendChild(child);
+                {
+                    child.Remove();
+                    before.AppendChild(child);
+                }
+                child = next;
             }
-            beforeOpenTag.Remove();
-            firstParagraph.AppendChild(beforeOpenTag);
             OfficeMarkup.Modify.RemoveEmptyRun(beforeOpenTag);
-            paragraph.InsertBeforeSelf(firstParagraph);
+            paragraph.InsertBeforeSelf(before);
+            firstParagraph = before;
         }
 
         // Note: after SplitBefore, 'firstParagraph' and 'lastParagraph' are
@@ -115,48 +118,43 @@ public class LoopContentStrategy : ILoopStrategy
         var mergeTo = firstParagraph;
         foreach (var curParagraphsGroup in middleParagraphs)
         {
-            // merge first paragraphs
-            OfficeMarkup.Modify.JoinParagraphs(mergeTo, curParagraphsGroup[0]);
-
-            // add middle and last paragraphs to the original document
-            for (var i = 1; i < curParagraphsGroup.Count; i++)
+            for (var i = 0; i < curParagraphsGroup.Count; i++)
             {
+                // merge first paragraphs
+                if (i == 0 && mergeTo is Paragraph && curParagraphsGroup[0] is Paragraph)
+                {
+                    OfficeMarkup.Modify.JoinParagraphs(mergeTo, curParagraphsGroup[0]);
+                    continue;
+                }
+
+                // add middle and last paragraphs to the original document (and whatever replaced a paragraph, a table for
+                // example, which cannot be joined)
                 XmlNodes.InsertAfter(curParagraphsGroup[i], mergeTo);
                 mergeTo = curParagraphsGroup[i];
             }
         }
 
-        // merge last paragraph
-        OfficeMarkup.Modify.JoinParagraphs(mergeTo, lastParagraph);
-
-        // remove the old last paragraph (was merged into the new one)
-        XmlNodes.Remove(lastParagraph);
+        // merge last paragraph, and remove the old one
+        if (mergeTo is Paragraph)
+        {
+            OfficeMarkup.Modify.JoinParagraphs(mergeTo, lastParagraph);
+            XmlNodes.Remove(lastParagraph);
+        }
     }
 
     /// <summary>
-    /// Insert the runs of the repeated paragraphs where the loop was. The result is the same as when joining them one
-    /// by one: only runs are joined, also of what comes after the loop.
+    /// Insert the content of the repeated paragraphs where the loop was.
     /// </summary>
-    private static void MergeIntoParagraph(List<List<OpenXmlElement>> repeatedParagraphs, Run beforeOpenTag, Paragraph paragraph)
+    private static void MergeIntoParagraph(List<List<OpenXmlElement>> repeatedParagraphs, Run beforeOpenTag)
     {
         OpenXmlElement last = beforeOpenTag;
-        foreach (var group in repeatedParagraphs)
+        foreach (var repeated in repeatedParagraphs.SelectMany(group => group))
         {
-            foreach (var run in group[0].ChildElements.OfType<Run>().ToList())
+            foreach (var child in repeated.ChildElements.Where(child => child is not ParagraphProperties).ToList())
             {
-                XmlNodes.InsertAfter(run, last);
-                last = run;
+                XmlNodes.InsertAfter(child, last);
+                last = child;
             }
-        }
-
-        // what is left out stays in a paragraph, for the tags in it
-        Paragraph? leftOut = null;
-        for (var child = last.NextSibling(); child != null;)
-        {
-            var next = child.NextSibling();
-            if (child is not Run)
-                XmlNodes.AppendChild(leftOut ??= OfficeMarkup.Modify.CloneWithoutContent(paragraph), child);
-            child = next;
         }
 
         OfficeMarkup.Modify.RemoveEmptyRun(beforeOpenTag);

@@ -51,7 +51,7 @@ public class TemplateCompiler
     public async Task CompileAsync(OpenXmlElement node, ScopeData data, TemplateContext context)
     {
         var tags = ParseTags(node);
-        await DoTagReplacementsAsync(tags, data, context).ConfigureAwait(false);
+        await DoTagReplacementsAsync(node, tags, data, context).ConfigureAwait(false);
     }
 
     public List<Tag> ParseTags(OpenXmlElement node)
@@ -64,11 +64,28 @@ public class TemplateCompiler
     // private methods
     //
 
-    private async Task DoTagReplacementsAsync(List<Tag> tags, ScopeData data, TemplateContext context)
+    private async Task DoTagReplacementsAsync(OpenXmlElement root, List<Tag> tags, ScopeData data, TemplateContext context)
     {
+        var containerReplaced = false;
         for (var tagIndex = 0; tagIndex < tags.Count; tagIndex++)
         {
             var tag = tags[tagIndex];
+
+            // A loop over whole paragraphs, rows or columns also repeats the tags that are next to its own ones. Those are
+            // replaced in each copy, and the original is gone.
+            if (containerReplaced && !IsInside(tag, root))
+            {
+                // leave out a container only as a whole: if its end is still there, it is not inside the loop
+                if (tag.Disposition != TagDisposition.Open)
+                    continue;
+                var closeTagIndex = FindCloseTagIndex(tagIndex, tag, tags);
+                if (!IsInside(tags[closeTagIndex], root))
+                {
+                    tagIndex = closeTagIndex;
+                    continue;
+                }
+            }
+
             data.PathPush(tag);
             var contentType = DetectContentType(tag, data);
             if (!pluginsLookup.TryGetValue(contentType, out var plugin))
@@ -87,10 +104,24 @@ public class TemplateCompiler
 
                 // replace container tag
                 await plugin.ContainerTagReplacementsAsync(scopeTags, data, context).ConfigureAwait(false);
+                containerReplaced = true;
             }
 
             data.PathPop();
         }
+    }
+
+    private static bool IsInside(Tag tag, OpenXmlElement root)
+    {
+        var node = tag switch
+        {
+            TextNodeTag textNodeTag => textNodeTag.XmlTextNode,
+            AttributeTag attributeTag => attributeTag.XmlNode,
+            _ => root
+        };
+        while (node != null && node != root)
+            node = node.Parent;
+        return node != null;
     }
 
     private string DetectContentType(Tag tag, ScopeData data)

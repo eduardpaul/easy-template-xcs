@@ -231,6 +231,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: WebAssembly tools, for ahead-of-time compilation
+        run: dotnet workload install wasm-tools
       - run: dotnet publish src/Easy.Template.XCS.Wasm -c Release -p:Version="$VERSION" -p:EasyTemplateRelease=true
       - name: Build and test the package
         working-directory: bindings/wasm

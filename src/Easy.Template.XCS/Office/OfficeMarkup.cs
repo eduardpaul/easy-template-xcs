@@ -352,7 +352,7 @@ public static class OfficeMarkup
         }
 
         /// <summary>
-        /// Take all runs from 'second' and move them to 'first'.
+        /// Take all the content of 'second', except its paragraph properties, and move it to 'first'.
         /// </summary>
         public static void JoinParagraphs(OpenXmlElement first, OpenXmlElement second)
         {
@@ -363,7 +363,7 @@ public static class OfficeMarkup
             while (curChild != null)
             {
                 var nextChild = curChild.NextSibling();
-                if (curChild is Run)
+                if (curChild is not ParagraphProperties)
                 {
                     curChild.Remove();
                     first.AppendChild(curChild);
