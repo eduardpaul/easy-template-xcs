@@ -1,0 +1,12 @@
+{
+  "name": "easytemplate-node-demo",
+  "private": true,
+  "type": "module",
+  "description": "A template filled with the published @easytemplate/node package.",
+  "scripts": {
+    "start": "node demo.mjs"
+  },
+  "dependencies": {
+    "@easytemplate/node": "1.0.0"
+  }
+}

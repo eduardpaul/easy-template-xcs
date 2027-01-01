@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -13,10 +14,16 @@ namespace Easy.Template.XCS.Utils;
 public static class ContentMapper
 {
     /// <summary>
+    /// What the mapper needs of a content class; the annotation keeps it when the application is trimmed.
+    /// </summary>
+    internal const DynamicallyAccessedMemberTypes ContentMembers =
+        DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
+
+    /// <summary>
     /// Convert the specified value into an instance of <typeparamref name="T"/>.
     /// Returns null if the value is null.
     /// </summary>
-    public static T? Map<T>(object? value) where T : class, new()
+    public static T? Map<[DynamicallyAccessedMembers(ContentMembers)] T>(object? value) where T : class, new()
     {
         value = TemplateData.Unwrap(value);
         if (value is null)

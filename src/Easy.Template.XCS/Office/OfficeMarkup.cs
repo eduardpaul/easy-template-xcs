@@ -400,7 +400,7 @@ public static class OfficeMarkup
             var index = text.IndexOf(search, StringComparison.Ordinal);
             if (index < 0)
                 return text;
-            return text.Substring(0, index) + replacement + text.Substring(index + search.Length);
+            return string.Concat(text.AsSpan(0, index), replacement, text.AsSpan(index + search.Length));
         }
     }
 }

@@ -287,3 +287,29 @@ __pycache__/
 *.btm.cs
 *.odx.cs
 *.xsd.cs
+
+# The launcher of the npm package @easytemplate/cli is source, not build output
+!/bindings/cli/bin/
+
+# Node
+bindings/node/dist/
+bindings/wasm/dist/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+bindings/python/build/
+bindings/python/dist/
+# The native library, copied in only while a platform wheel is built
+bindings/python/src/easytemplate/_lib/
+
+# Dart
+.dart_tool/
+pubspec.lock
+
+# The demos of the published packages (not a NuGet packages folder), without what they write
+!/samples/packages/*
+/samples/packages/*/out/

@@ -1,0 +1,45 @@
+<Project>
+
+  <!-- Applies to every project in the repository. Per-project files only say what is different about them. -->
+
+  <PropertyGroup Label="Toolchain">
+    <!-- net11.0 brings C# 15 as the default language version (unions, closed hierarchies, with() arguments). -->
+    <TargetFramework>net11.0</TargetFramework>
+    <!--
+      The NuGet packages (and their tests) also target net10.0, with <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+      in their project files. C# 15 there too: nothing in the library needs a .NET 11 API.
+    -->
+    <LangVersion>15</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- No ICU on Android, iOS or in the browser; the library formats values with the invariant culture. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Output">
+    <!-- bin/ and obj/ of every project live under artifacts/, next to the native and wasm builds. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
+    <RepositoryRoot>$(MSBuildThisFileDirectory)</RepositoryRoot>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Package">
+    <VersionPrefix>1.0.0</VersionPrefix>
+    <!-- A release build (-p:EasyTemplateRelease=true) reports the plain version; any other build "<version>-dev+<commit>". -->
+    <VersionSuffix Condition="'$(VersionSuffix)' == '' and '$(EasyTemplateRelease)' != 'true'">dev</VersionSuffix>
+    <IncludeSourceRevisionInInformationalVersion Condition="'$(EasyTemplateRelease)' == 'true'">false</IncludeSourceRevisionInInformationalVersion>
+    <Authors>alonrbar and easy-template-x contributors; Eduard Paul Lakida</Authors>
+    <Copyright>Copyright (c) 2018 Alon Bar and easy-template-x contributors; Copyright (c) 2023 Eduard Paul</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/eduardpaul/easy-template-xcs</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/eduardpaul/easy-template-xcs</RepositoryUrl>
+    <PackageTags>Word;docx;Templates;Document;OpenXml;aot;wasm</PackageTags>
+    <!-- Projects opt in to packing. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

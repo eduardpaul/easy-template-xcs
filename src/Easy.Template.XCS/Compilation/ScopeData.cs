@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Easy.Template.XCS.Utils;
 
@@ -118,7 +119,7 @@ public class ScopeData
     /// <summary>
     /// Get the data of the current scope, converted to the specified content type.
     /// </summary>
-    public T? GetScopeData<T>() where T : class, new()
+    public T? GetScopeData<[DynamicallyAccessedMembers(ContentMapper.ContentMembers)] T>() where T : class, new()
     {
         return ContentMapper.Map<T>(GetScopeData());
     }

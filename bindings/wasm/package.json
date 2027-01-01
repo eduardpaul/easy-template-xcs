@@ -1,0 +1,54 @@
+{
+  "name": "@easytemplate/wasm",
+  "version": "1.0.0",
+  "description": "Generate Word documents (.docx) from templates in the browser, without Word and without a server: text, loops, conditions, images, links and raw XML. WebAssembly, no native code.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardpaul/easy-template-xcs.git",
+    "directory": "bindings/wasm"
+  },
+  "homepage": "https://github.com/eduardpaul/easy-template-xcs#readme",
+  "bugs": {
+    "url": "https://github.com/eduardpaul/easy-template-xcs/issues"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "docx",
+    "word",
+    "template",
+    "office",
+    "openxml",
+    "wasm",
+    "webassembly",
+    "browser",
+    "document"
+  ],
+  "scripts": {
+    "build:wasm": "dotnet publish ../../src/Easy.Template.XCS.Wasm -c Release",
+    "build": "tsc -p tsconfig.json && node scripts/copy-framework.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:browser": "npm run build && node scripts/browser-test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

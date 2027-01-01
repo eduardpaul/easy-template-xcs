@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Easy.Template.XCS.Interop\Easy.Template.XCS.Interop.csproj" />
+    <!-- The command line, run in memory (CliTests). -->
+    <ProjectReference Include="..\..\src\Easy.Template.XCS.Cli\Easy.Template.XCS.Cli.csproj" />
+  </ItemGroup>
+
+</Project>

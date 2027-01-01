@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>Easy.Template.XCS.Test</RootNamespace>
+    <!-- The culture tests need cultures other than the invariant one (Directory.Build.props). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Inline arrays as test data, short-lived calls that need no cancellation token, and style rules for assertions. -->
+    <NoWarn>$(NoWarn);CA1304;CA1305;CA1310;CA1311;CA1861;CA1826;CA2026;xUnit1051;xUnit2013;xUnit2030</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Easy.Template.XCS\Easy.Template.XCS.csproj" />
+  </ItemGroup>
+
+</Project>

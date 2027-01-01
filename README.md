@@ -4,7 +4,8 @@ Generate docx documents from templates in .NET.
 
 A port of [easy-template-x](https://github.com/alonrbar/easy-template-x) (the JavaScript library by Alon Bar) to modern .NET, built on top of the [Open XML SDK](https://github.com/dotnet/Open-XML-SDK).
 
-- Targets `net8.0` and `net10.0`.
+- Targets `net11.0` and `net10.0`. Trimmable, and works with Native AOT and in the browser (see [Trimming and Native AOT](#trimming-and-native-aot)).
+- The same engine from [other languages](#other-languages): C, Node.js, Python, Dart and Flutter, JavaScript in the browser, and the command line.
 - Same template syntax as `easy-template-x`: `{tags}`, `{#loops}{/loops}`, conditions, images, links, raw xml.
 - Template data can be anonymous objects, POCOs, dictionaries or `System.Text.Json` nodes.
 
@@ -462,18 +463,40 @@ All errors thrown by the library derive from `EasyTemplateException` (namespace 
 
 In addition to what's described here in the readme file the library exposes many more types. While you are free to use them as you see fit please note that anything not documented in the readme file is considered an internal implementation detail and may break between minor versions, use at your own risk.
 
+## Trimming and Native AOT
+
+Template data given as objects is read with reflection, which a trimmed or Native AOT application cannot rely on; those `ProcessAsync` overloads are marked `[RequiresUnreferencedCode]`, so the compiler warns. Pass a `JsonNode` instead:
+
+```csharp
+var doc = await handler.ProcessAsync(templateFile, JsonNode.Parse(json));
+```
+
+## Other languages
+
+The engine is also built as a native library with a C API ([include/easytemplate.h](include/easytemplate.h)) and as WebAssembly, and each language has a binding over it. None of them needs .NET.
+
+| Language | Package | Runs on |
+| --- | --- | --- |
+| .NET | `Easy.Template.XCS` | .NET 11 and 10 |
+| Command line | [`Easy.Template.XCS.Cli`](src/Easy.Template.XCS.Cli/README.md) (.NET tool), [`@easytemplate/cli`](bindings/cli/README.md) (npm), native binaries | Windows, Linux, macOS; x64 and arm64 |
+| Node.js | [`@easytemplate/node`](bindings/node/README.md) | Windows, Linux, macOS; x64 and arm64 |
+| Browser | [`@easytemplate/wasm`](bindings/wasm/README.md) | WebAssembly |
+| Python | [`easytemplate`](bindings/python/README.md) | Windows, Linux, macOS; x64 and arm64 |
+| Dart, Flutter | [`bindings/dart/easytemplate`](bindings/dart/easytemplate/README.md) | the above, and Android (arm64-v8a, x86_64) |
+| C, and anything that calls C | the native library and its header | the above |
+
 ## Development
 
 ```sh
-cd src
-dotnet build
-dotnet test
+dotnet build Easy.Template.XCS.slnx
+dotnet test --solution Easy.Template.XCS.slnx
+dotnet run eng/validate.cs    # also the native and WebAssembly builds, and every binding the machine has a toolchain for
 ```
 
-The test suite uses the original `easy-template-x` fixture documents (in `src/Easy.Template.XCS.Test/Fixtures`) and validates the generated documents against the Open XML schema.
+The test suite uses the original `easy-template-x` fixture documents (in `tests/fixtures`) and validates the generated documents against the Open XML schema. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the builds fit together, every target, and how a release is made.
 
 ## License
 
 [MIT](LICENSE).
 
-This project is a derivative work of [easy-template-x](https://github.com/alonrbar/easy-template-x) by Alon Bar, which is also MIT licensed. Both copyright notices are reproduced in [LICENSE](LICENSE), along with a summary of which parts derive from the original — including the test fixture documents under `src/Easy.Template.XCS.Test/Fixtures/`, which are copied verbatim from the easy-template-x test suite.
+This project is a derivative work of [easy-template-x](https://github.com/alonrbar/easy-template-x) by Alon Bar, which is also MIT licensed. Both copyright notices are reproduced in [LICENSE](LICENSE), along with a summary of which parts derive from the original — including the test fixture documents under `tests/fixtures/`, which are copied verbatim from the easy-template-x test suite.

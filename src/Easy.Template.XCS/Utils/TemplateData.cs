@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -21,6 +22,13 @@ namespace Easy.Template.XCS.Utils;
 public static class TemplateData
 {
     public const string PluginContentTypeKey = "_type";
+
+    /// <summary>
+    /// Why the methods that take any object as data ask for care in trimmed applications.
+    /// </summary>
+    internal const string ReflectionMessage =
+        "Objects in the data (anonymous types, records, POCOs) are read by reflection, and trimming can remove their properties. " +
+        "Pass a System.Text.Json.Nodes.JsonNode, or dictionaries and lists of plain values, in trimmed and Native AOT applications.";
 
     /// <summary>
     /// Traverse the data object following the specified path.
@@ -121,6 +129,8 @@ public static class TemplateData
         return TryGetReflectedMember(obj, key, out value);
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification =
+        "Only objects the caller put in the data get here. The TemplateHandler methods that accept such objects carry RequiresUnreferencedCode.")]
     private static bool TryGetReflectedMember(object obj, string key, out object? value)
     {
         value = null;

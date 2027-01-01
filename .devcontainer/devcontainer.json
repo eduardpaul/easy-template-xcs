@@ -1,6 +1,6 @@
 {
-    "name": "Easy.Template.XCS Dev container (dotnet 10)",
-    "image": "mcr.microsoft.com/devcontainers/dotnet:1-10.0",
+    "name": "Easy.Template.XCS Dev container (dotnet 11)",
+    "image": "mcr.microsoft.com/devcontainers/dotnet:2-11.0",
     "features": {
         "ghcr.io/devcontainers/features/common-utils:2": {
             "installZsh": true,
@@ -10,17 +10,21 @@
             "userUid": "automatic",
             "userGid": "automatic"
         },
+        "ghcr.io/devcontainers/features/dotnet:2": {
+            "version": "none",
+            "dotnetRuntimeVersions": "10.0"
+        },
         "ghcr.io/devcontainers/features/github-cli:1": {
             "version": "latest"
         }
     },
     "workspaceFolder": "/workspaces/easy-template-xcs",
-    "postCreateCommand": "cd src && dotnet restore && dotnet build && dotnet test",
+    "postCreateCommand": "dotnet build Easy.Template.XCS.slnx && dotnet test --solution Easy.Template.XCS.slnx --no-build",
     "remoteUser": "vscode",
     "customizations": {
         "vscode": {
             "settings": {
-                "dotnet.defaultSolution": "src/Easy.Template.XCS.sln"
+                "dotnet.defaultSolution": "Easy.Template.XCS.slnx"
             },
             "extensions": [
                 "ms-dotnettools.csdevkit",

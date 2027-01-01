@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using DocumentFormat.OpenXml.Packaging;
 using Easy.Template.XCS.Compilation;
@@ -6,6 +8,7 @@ using Easy.Template.XCS.Compilation.Delimiters;
 using Easy.Template.XCS.Extensions;
 using Easy.Template.XCS.Office;
 using Easy.Template.XCS.Plugins;
+using Easy.Template.XCS.Utils;
 
 namespace Easy.Template.XCS;
 
@@ -81,14 +84,18 @@ public class TemplateHandler
     /// The template data. Can be a dictionary, an anonymous object, a POCO, a
     /// <c>System.Text.Json</c> node or any combination of those.
     /// </param>
-    public async Task<byte[]> ProcessAsync(byte[] templateFile, object? data, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(templateFile);
+    [RequiresUnreferencedCode(TemplateData.ReflectionMessage)]
+    public Task<byte[]> ProcessAsync(byte[] templateFile, object? data, CancellationToken cancellationToken = default)
+        => ProcessBytesAsync(templateFile, data, cancellationToken);
 
-        using var input = new MemoryStream(templateFile, writable: false);
-        using var output = await ProcessAsync(input, data, cancellationToken).ConfigureAwait(false);
-        return output.ToArray();
-    }
+    /// <summary>
+    /// Process the template with the specified json data and return the resulting document.
+    /// Safe in trimmed and Native AOT applications.
+    /// </summary>
+    /// <param name="templateFile">The template docx file.</param>
+    /// <param name="data">The template data.</param>
+    public Task<byte[]> ProcessAsync(byte[] templateFile, JsonNode? data, CancellationToken cancellationToken = default)
+        => ProcessBytesAsync(templateFile, data, cancellationToken);
 
     /// <summary>
     /// Process the template with the specified data and return the resulting document.
@@ -99,61 +106,18 @@ public class TemplateHandler
     /// The template data. Can be a dictionary, an anonymous object, a POCO, a
     /// <c>System.Text.Json</c> node or any combination of those.
     /// </param>
-    public async Task<MemoryStream> ProcessAsync(Stream templateFile, object? data, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(templateFile);
+    [RequiresUnreferencedCode(TemplateData.ReflectionMessage)]
+    public Task<MemoryStream> ProcessAsync(Stream templateFile, object? data, CancellationToken cancellationToken = default)
+        => ProcessStreamAsync(templateFile, data, cancellationToken);
 
-        // load the docx file
-        var (docx, backing) = await Docx.LoadAsync(templateFile, isEditable: true, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            using (docx)
-            {
-                // prepare context
-                var scopeData = new ScopeData(data)
-                {
-                    Resolver = options.ScopeDataResolver
-                };
-                var context = new TemplateContext
-                {
-                    Docx = docx,
-                    Options = new TemplateOptions
-                    {
-                        MaxXmlDepth = options.MaxXmlDepth
-                    }
-                };
-
-                var contentParts = Docx.GetContentParts(docx);
-                foreach (var part in contentParts)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    context.CurrentPart = part;
-
-                    // extensions - before compilation
-                    await CallExtensionsAsync(options.Extensions.BeforeCompilation, scopeData, context).ConfigureAwait(false);
-
-                    // compilation (do replacements)
-                    var xmlRoot = part.RootElement;
-                    if (xmlRoot != null)
-                        await compiler.CompileAsync(xmlRoot, scopeData, context).ConfigureAwait(false);
-
-                    // extensions - after compilation
-                    await CallExtensionsAsync(options.Extensions.AfterCompilation, scopeData, context).ConfigureAwait(false);
-                }
-
-                // export the result
-                docx.Save();
-            }
-
-            backing.Position = 0;
-            return backing;
-        }
-        catch
-        {
-            backing.Dispose();
-            throw;
-        }
-    }
+    /// <summary>
+    /// Process the template with the specified json data and return the resulting document.
+    /// The template stream is left untouched (and not disposed). Safe in trimmed and Native AOT applications.
+    /// </summary>
+    /// <param name="templateFile">The template docx file.</param>
+    /// <param name="data">The template data.</param>
+    public Task<MemoryStream> ProcessAsync(Stream templateFile, JsonNode? data, CancellationToken cancellationToken = default)
+        => ProcessStreamAsync(templateFile, data, cancellationToken);
 
     /// <summary>
     /// Parse all tags in the template (main document, headers and footers).
@@ -245,7 +209,7 @@ public class TemplateHandler
         using (backing)
         using (docx)
         {
-            var part = Docx.GetParts(docx, relType).FirstOrDefault();
+            var part = Docx.GetParts(docx, relType) is [var first, ..] ? first : null;
             var root = part?.RootElement;
             if (root is null)
                 return null;
@@ -257,6 +221,71 @@ public class TemplateHandler
     //
     // Private methods
     //
+
+    private async Task<byte[]> ProcessBytesAsync(byte[] templateFile, object? data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(templateFile);
+
+        using var input = new MemoryStream(templateFile, writable: false);
+        using var output = await ProcessStreamAsync(input, data, cancellationToken).ConfigureAwait(false);
+        return output.ToArray();
+    }
+
+    private async Task<MemoryStream> ProcessStreamAsync(Stream templateFile, object? data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(templateFile);
+
+        // load the docx file
+        var (docx, backing) = await Docx.LoadAsync(templateFile, isEditable: true, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using (docx)
+            {
+                // prepare context
+                var scopeData = new ScopeData(data)
+                {
+                    Resolver = options.ScopeDataResolver
+                };
+                var context = new TemplateContext
+                {
+                    Docx = docx,
+                    Options = new TemplateOptions
+                    {
+                        MaxXmlDepth = options.MaxXmlDepth
+                    }
+                };
+
+                var contentParts = Docx.GetContentParts(docx);
+                foreach (var part in contentParts)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    context.CurrentPart = part;
+
+                    // extensions - before compilation
+                    await CallExtensionsAsync(options.Extensions.BeforeCompilation, scopeData, context).ConfigureAwait(false);
+
+                    // compilation (do replacements)
+                    var xmlRoot = part.RootElement;
+                    if (xmlRoot != null)
+                        await compiler.CompileAsync(xmlRoot, scopeData, context).ConfigureAwait(false);
+
+                    // extensions - after compilation
+                    await CallExtensionsAsync(options.Extensions.AfterCompilation, scopeData, context).ConfigureAwait(false);
+                }
+
+                // export the result
+                docx.Save();
+            }
+
+            backing.Position = 0;
+            return backing;
+        }
+        catch
+        {
+            backing.Dispose();
+            throw;
+        }
+    }
 
     private static async Task CallExtensionsAsync(IList<TemplateExtension> extensions, ScopeData scopeData, TemplateContext context)
     {
