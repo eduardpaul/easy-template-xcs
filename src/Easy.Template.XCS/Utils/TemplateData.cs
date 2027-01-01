@@ -95,12 +95,21 @@ public static class TemplateData
                 value = Unwrap(jsonProp);
                 return true;
 
-            case JsonElement { ValueKind: JsonValueKind.Array } jsonArray:
+            case JsonElement { ValueKind: JsonValueKind.Array } arrayElement:
                 if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsonIndex))
                     return false;
-                if (jsonIndex < 0 || jsonIndex >= jsonArray.GetArrayLength())
+                if (jsonIndex < 0 || jsonIndex >= arrayElement.GetArrayLength())
                     return false;
-                value = Unwrap(jsonArray[jsonIndex]);
+                value = Unwrap(arrayElement[jsonIndex]);
+                return true;
+
+            case JsonArray jsonArray:
+                // not an IList: the next cases would walk it from the start to find an item
+                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var nodeIndex))
+                    return false;
+                if (nodeIndex < 0 || nodeIndex >= jsonArray.Count)
+                    return false;
+                value = Unwrap(jsonArray[nodeIndex]);
                 return true;
 
             case IList list:
@@ -207,6 +216,15 @@ public static class TemplateData
             IEnumerable => true,
             _ => false
         };
+    }
+
+    /// <summary>
+    /// Is the specified value a list whose items can only be reached one after the other.
+    /// </summary>
+    internal static bool IsSequentialAccess(object? value)
+    {
+        return value is JsonElement { ValueKind: JsonValueKind.Array }
+            || (IsList(value) && value is not (IList or JsonArray or IDictionary<string, object?> or IReadOnlyDictionary<string, object?>));
     }
 
     /// <summary>

@@ -42,6 +42,11 @@ public sealed class ScopeDataArgs
     public required IReadOnlyList<string> StrPath { get; init; }
 
     public object? Data { get; init; }
+
+    /// <summary>
+    /// What <see cref="ScopeData"/> already knows about the scopes of this path. Null in arguments made by others.
+    /// </summary>
+    internal ScopeChain? Scopes { get; init; }
 }
 
 public delegate object? ScopeDataResolver(ScopeDataArgs args);
@@ -58,15 +63,7 @@ public class ScopeData
         if (args.StrPath.Count == 0)
             return args.Data;
 
-        var lastKey = args.StrPath[args.StrPath.Count - 1];
-        var curPath = new List<string>(args.StrPath);
-        while (curPath.Count > 0)
-        {
-            curPath.RemoveAt(curPath.Count - 1);
-            if (TemplateData.TryGetByPath(args.Data, curPath.Append(lastKey), out var result))
-                return result;
-        }
-        return null;
+        return (args.Scopes ?? new ScopeChain(args.Data)).Find(args.StrPath);
     }
 
     public ScopeDataResolver? Resolver { get; set; }
@@ -75,10 +72,12 @@ public class ScopeData
 
     private readonly List<PathPart> path = new();
     private readonly List<string> strPath = new();
+    private readonly ScopeChain scopes;
 
     public ScopeData(object? data)
     {
         AllData = data;
+        scopes = new ScopeChain(data);
     }
 
     public void PathPush(PathPart pathPart)
@@ -92,6 +91,7 @@ public class ScopeData
         strPath.RemoveAt(strPath.Count - 1);
         var pathPart = path[path.Count - 1];
         path.RemoveAt(path.Count - 1);
+        scopes.Leave(path.Count);
         return pathPart;
     }
 
@@ -109,7 +109,8 @@ public class ScopeData
         {
             Path = path,
             StrPath = strPath,
-            Data = AllData
+            Data = AllData,
+            Scopes = scopes
         };
 
         var resolver = Resolver ?? DefaultResolver;
