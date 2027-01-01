@@ -11,7 +11,7 @@ public static class Docx
     /// <summary>
     /// Load a docx file from a stream. The stream is copied into a new
     /// in-memory stream which is used as the backing store of the returned
-    /// document. The original stream is left untouched.
+    /// document. The original stream is left untouched. Changes of a document that is not editable are discarded.
     /// </summary>
     public static async Task<(WordprocessingDocument Document, MemoryStream Backing)> LoadAsync(Stream file, bool isEditable, CancellationToken cancellationToken = default)
     {
@@ -21,16 +21,21 @@ public static class Docx
         await file.CopyToAsync(backing, cancellationToken).ConfigureAwait(false);
         backing.Position = 0;
 
-        var document = Open(backing, isEditable);
+        // The Open XML SDK copies a read-only document to a temporary file to open it, which takes longer than reading a
+        // small one (and leaves its content on the disk for that time). The stream here is a copy already, so a document
+        // that is only read is opened for editing too, without writing it back in the end.
+        var document = Open(backing, isEditable: true, new OpenSettings { AutoSave = isEditable });
         return (document, backing);
     }
 
-    public static WordprocessingDocument Open(Stream backing, bool isEditable)
+    public static WordprocessingDocument Open(Stream backing, bool isEditable) => Open(backing, isEditable, new OpenSettings());
+
+    private static WordprocessingDocument Open(Stream backing, bool isEditable, OpenSettings settings)
     {
         WordprocessingDocument document;
         try
         {
-            document = WordprocessingDocument.Open(backing, isEditable);
+            document = WordprocessingDocument.Open(backing, isEditable, settings);
         }
         catch (Exception e) when (e is OpenXmlPackageException or FileFormatException or InvalidDataException or IOException)
         {

@@ -132,7 +132,9 @@ public static class TemplateInterop
     private static nint Register(byte[] docx)
     {
         using var stream = new MemoryStream(docx, writable: false);
-        using (Docx.Open(stream, isEditable: false))
+        var (document, backing) = Complete(Docx.LoadAsync(stream, isEditable: false));
+        using (backing)
+        using (document)
         {
             return Documents.Add(docx);
         }
