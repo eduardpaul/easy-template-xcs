@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The binding contract, once, in managed code: handles, status codes, JSON payloads, error capture.
+    Easy.Template.XCS.Native (C ABI) and Easy.Template.XCS.Wasm (JavaScript) are thin transports over this assembly, so
+    every language gets the same behaviour, and that behaviour is tested with plain `dotnet test` (no native build needed).
+  -->
+  <PropertyGroup>
+    <!-- .NET 10 too: the command line uses it, and its .NET tool runs on both. -->
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>Easy.Template.XCS.Interop</RootNamespace>
+    <EasyTemplateRunsOnMono>true</EasyTemplateRunsOnMono>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Easy.Template.XCS\Easy.Template.XCS.csproj" />
+  </ItemGroup>
+
+</Project>

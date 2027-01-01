@@ -1,3 +1,5 @@
+using Easy.Template.XCS.Utils;
+
 namespace Easy.Template.XCS.Plugins.RawXml;
 
 public class RawXmlContent : PluginContent
@@ -44,6 +46,8 @@ public class RawXmlContent : PluginContent
             null => null,
             string s => s,
             IEnumerable<string> list => string.Concat(list),
+            // lists of other kinds, such as a json array
+            _ when TemplateData.IsList(Xml) => string.Concat(TemplateData.ToList(Xml).Select(TemplateData.StringValue)),
             _ => null
         };
     }

@@ -1,0 +1,16 @@
+name: easytemplate
+description: Generate Word documents (.docx) from templates in Dart and Flutter, without Word. Text, loops, conditions, images, links and raw XML.
+version: 1.0.0
+repository: https://github.com/eduardpaul/easy-template-xcs/tree/main/bindings/dart/easytemplate
+issue_tracker: https://github.com/eduardpaul/easy-template-xcs/issues
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  ffi: ^2.1.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

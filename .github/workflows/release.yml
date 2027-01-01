@@ -1,0 +1,615 @@
+name: Release
+
+# Builds every package of every platform, tests what was built, and publishes.
+#
+#   push of a v* tag        build, test, then publish: NuGet, npm, PyPI and a GitHub release, with the tag's version
+#                           (nothing to bump first); then commit that version to main (eng/set-version.mjs --release)
+#   push to main            the same build and tests as a dry run (version <next patch>-ci.<run>); nothing is published
+#   run by hand             a dry run of the chosen ref
+#
+# Publishing uses trusted publishing (OpenID Connect), so no long-lived secret is needed once the registries trust
+# this workflow; see CONTRIBUTING.md for the one-time setup. Each registry is opt-in through a repository variable
+# (NUGET_USER, PUBLISH_NPM, PUBLISH_PYPI); the GitHub release with every binary is always created. The publish jobs
+# run in the "release" environment, which can require an approval.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        name: Version of this build
+        run: |
+          node eng/set-version.mjs --check
+          # Directory.Build.props holds the last release; the tag names the new one.
+          last="$(node eng/set-version.mjs --print)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            base="${version%%-*}"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+              echo "::error::The tag $GITHUB_REF_NAME is not v<major>.<minor>.<patch>[-alpha|beta|rc.<n>]."
+              exit 1
+            fi
+            if [[ "$(printf '%s\n' "$last" "$base" | sort -V | head -n1)" != "$last" ]]; then
+              echo "::error::The tag $GITHUB_REF_NAME is older than the last release on main ($last)."
+              exit 1
+            fi
+            publish=true
+          else
+            version="$(node eng/set-version.mjs --next)-ci.$GITHUB_RUN_NUMBER"
+            publish=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Version $version (publish: $publish)"
+
+  # The native library, the command line and the Python wheel of each platform, each tested where it was built.
+  # Native AOT does not cross-compile between operating systems. Linux builds run in AlmaLinux 8 so the binaries
+  # need only glibc 2.28 (manylinux_2_28): what is built on a current distribution would not load on older ones.
+  native:
+    name: native ${{ matrix.rid }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest, container: 'almalinux:8', wheel: manylinux_2_28_x86_64 }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm, container: 'almalinux:8', wheel: manylinux_2_28_aarch64 }
+          - { rid: win-x64, os: windows-latest, wheel: win_amd64, msvc: amd64 }
+          - { rid: win-arm64, os: windows-11-arm, wheel: win_arm64, msvc: arm64 }
+          - { rid: osx-arm64, os: macos-latest, wheel: macos }
+          - { rid: osx-x64, os: macos-latest, wheel: macos, cross: x86_64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      RID: ${{ matrix.rid }}
+      # The SDK itself does not need ICU for this; AlmaLinux images do not ship it.
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: ${{ matrix.container && '1' || '' }}
+    steps:
+      - name: Build tools (AlmaLinux 8)
+        if: matrix.container
+        run: dnf install -y --setopt=install_weak_deps=False git clang lld binutils zlib-devel tar gzip findutils which python3.12 python3.12-pip libicu
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-python@v6
+        if: ${{ !matrix.container }}
+        with:
+          python-version: '3.13'
+
+      - name: Microsoft C compiler (for the C smoke test)
+        if: matrix.msvc
+        shell: pwsh
+        run: ./eng/msvc-env.ps1 ${{ matrix.msvc }}
+
+      - name: Native library
+        run: dotnet publish src/Easy.Template.XCS.Native -c Release -r "$RID" -p:Version="$VERSION" -p:EasyTemplateRelease=true
+
+      - name: C smoke test
+        env:
+          # Git Bash would otherwise turn cl's /options into paths.
+          MSYS_NO_PATHCONV: 1
+          CC: ${{ matrix.container && 'clang' || 'cc' }}
+        run: |
+          out="artifacts/smoke/$RID"
+          mkdir -p "$out"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cl /nologo /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Iinclude tests/native/smoke.c "artifacts/native/$RID/easytemplate.lib" /Fo"$out/" /Fe"$out/smoke.exe"
+            cp "artifacts/native/$RID/easytemplate.dll" "$out/"
+            "$out/smoke.exe" "tests/fixtures/files/loop - simple.docx" "$out"
+          elif [[ -n "${{ matrix.cross }}" ]]; then
+            "$CC" -arch "${{ matrix.cross }}" tests/native/smoke.c -Wall -Wextra -Werror -Iinclude -L"artifacts/native/$RID" -leasytemplate -Wl,-rpath,"$PWD/artifacts/native/$RID" -o "$out/smoke"
+            arch "-${{ matrix.cross }}" "$out/smoke" "tests/fixtures/files/loop - simple.docx" "$out"
+          else
+            "$CC" tests/native/smoke.c -Wall -Wextra -Werror -Iinclude -L"artifacts/native/$RID" -leasytemplate -Wl,-rpath,"$PWD/artifacts/native/$RID" -o "$out/smoke"
+            "$out/smoke" "tests/fixtures/files/loop - simple.docx" "$out"
+          fi
+
+      - name: Command line
+        run: |
+          dotnet publish src/Easy.Template.XCS.Cli -c Release -r "$RID" -p:Version="$VERSION" -p:EasyTemplateRelease=true
+          cli="artifacts/cli/$RID/easytemplate"
+          [[ "$RUNNER_OS" == Windows ]] && cli="$cli.exe"
+          run() { if [[ -n "${{ matrix.cross }}" ]]; then arch "-${{ matrix.cross }}" "$@"; else "$@"; fi; }
+          mkdir -p artifacts/smoke
+          run "$cli" tags "tests/fixtures/files/loop - simple.docx" > artifacts/smoke/tags.json
+          grep -q '"name":"loop_prop"' artifacts/smoke/tags.json
+          # JSON in, a document out, and its text back, through files and through the standard streams.
+          echo '{"loop_prop":[{"simple_prop":"ñandú"},{"simple_prop":2}]}' > artifacts/smoke/data.json
+          run "$cli" process "tests/fixtures/files/loop - simple.docx" artifacts/smoke/data.json -o artifacts/smoke/cli.docx --force
+          text="$(run "$cli" process "tests/fixtures/files/loop - simple.docx" - -o - < artifacts/smoke/data.json | run "$cli" text -)"
+          [[ "$text" == 'ñandú!2!' && "$(run "$cli" text artifacts/smoke/cli.docx)" == "$text" ]] || { echo "::error::unexpected text: $text"; exit 1; }
+
+      - name: Python wheel
+        run: |
+          # On failure, the end of the output becomes an annotation (readable without access to the job log).
+          log="$RUNNER_TEMP/python-wheel.log"
+          exec > >(tee "$log") 2>&1
+          trap 'echo "::error title=Python wheel ($RID)::$(tail -60 "$log" | sed -e "s/%/%25/g" -e "s/\r//g" | sed -e ":a" -e "N" -e "\$!ba" -e "s/\n/%0A/g")"' ERR
+          python="python"
+          [[ -n "${{ matrix.container }}" ]] && python="python3.12"
+          tag="${{ matrix.wheel }}"
+          if [[ "$tag" == macos ]]; then
+            # The wheel says which macOS the library needs: the minimum version it was linked for.
+            minos="$(otool -l artifacts/native/$RID/libeasytemplate.dylib | awk '/minos/ { print $2; exit }')"
+            arch="${{ matrix.cross || 'arm64' }}"
+            tag="macosx_${minos%%.*}_0_${arch}"
+          fi
+          "$python" -m pip install --quiet build twine
+          "$python" bindings/python/tools/build_wheel.py --rid "$RID" --plat-name "$tag" --version "$VERSION"
+          "$python" -m twine check --strict artifacts/python/*.whl
+          if [[ -z "${{ matrix.cross }}" ]]; then
+            "$python" -m venv artifacts/venv
+            venv_python="artifacts/venv/bin/python"
+            [[ "$RUNNER_OS" == Windows ]] && venv_python="artifacts/venv/Scripts/python.exe"
+            "$venv_python" -m pip install --quiet artifacts/python/*.whl
+            # The tests import the installed package (with its bundled library), not the source tree.
+            EASYTEMPLATE_TEST_INSTALLED=1 "$venv_python" -m unittest discover -s bindings/python/tests -v
+          fi
+          if [[ -n "${{ matrix.container }}" ]]; then
+            "$python" -m pip install --quiet auditwheel
+            "$python" -m auditwheel show artifacts/python/*.whl
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/native/${{ matrix.rid }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.rid }}
+          path: artifacts/cli/${{ matrix.rid }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.rid }}
+          path: artifacts/python/*.whl
+          if-no-files-found: error
+
+  android:
+    name: native android
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Install the pinned NDK
+        run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724" > /dev/null
+      - name: Build the Android libraries
+        run: bash eng/build-android.sh -p:Version="$VERSION" -p:EasyTemplateRelease=true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-jniLibs
+          path: artifacts/native/jniLibs
+          if-no-files-found: error
+
+  wasm:
+    name: wasm
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: dotnet publish src/Easy.Template.XCS.Wasm -c Release -p:Version="$VERSION" -p:EasyTemplateRelease=true
+      - name: Build and test the package
+        working-directory: bindings/wasm
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run test:browser
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm
+          path: artifacts/wasm
+          if-no-files-found: error
+
+  # Everything that is published, built once from the binaries above, and checked as the registries will see it.
+  packages:
+    name: packages
+    needs: [version, native, android, wasm]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts/download
+
+      - name: Lay out the binaries
+        run: |
+          for folder in artifacts/download/native-*; do
+            rid="${folder#artifacts/download/native-}"
+            mkdir -p "artifacts/native/$rid" && cp -r "$folder"/. "artifacts/native/$rid/"
+          done
+          # The command lines too: eng/stage-npm.mjs packs each one into its @easytemplate/cli platform package.
+          for folder in artifacts/download/cli-*; do
+            rid="${folder#artifacts/download/cli-}"
+            mkdir -p "artifacts/cli/$rid" && cp -r "$folder"/. "artifacts/cli/$rid/"
+          done
+          mkdir -p artifacts/wasm && cp -r artifacts/download/wasm/. artifacts/wasm/
+          ls -R artifacts/native artifacts/cli | head -80
+
+      - name: NuGet packages
+        run: |
+          for project in src/Easy.Template.XCS src/Easy.Template.XCS.Cli; do
+            dotnet pack "$project" -c Release -p:Version="$VERSION" -p:EasyTemplateRelease=true -o artifacts/nuget
+          done
+          ls -l artifacts/nuget
+
+      - name: npm packages
+        run: |
+          node eng/set-version.mjs "$VERSION"
+          (cd bindings/node && npm ci && npm run build)
+          (cd bindings/wasm && npm ci && npm run build)
+          node eng/stage-npm.mjs --version "$VERSION"
+          mkdir -p artifacts/npm-tarballs
+          for folder in artifacts/npm/*/; do
+            (cd "$folder" && npm publish --dry-run --access public --tag ci > /dev/null && npm pack --pack-destination "$GITHUB_WORKSPACE/artifacts/npm-tarballs" > /dev/null)
+          done
+          ls -l artifacts/npm-tarballs
+          # npm installs a file with the mode it has in the tarball: the macOS and Linux command lines must be
+          # executable there, or the launcher of @easytemplate/cli could not start them.
+          for tarball in artifacts/npm-tarballs/easytemplate-cli-{linux,darwin}-*.tgz; do
+            tar -tvzf "$tarball" | grep -qE '^-rwx.* package/easytemplate$' || { echo "::error::$tarball: package/easytemplate is not executable"; tar -tvzf "$tarball"; exit 1; }
+          done
+
+      - name: The staged npm package installs and works
+        run: |
+          mkdir -p artifacts/try-npm && cd artifacts/try-npm
+          npm init -y > /dev/null
+          npm install ../npm-tarballs/easytemplate-node-linux-x64-*.tgz ../npm-tarballs/easytemplate-node-[0-9]*.tgz ../npm-tarballs/easytemplate-wasm-*.tgz > /dev/null
+          node --input-type=module -e "
+            import { EasyTemplate } from '@easytemplate/node';
+            const engine = EasyTemplate.load();
+            const doc = engine.open('$GITHUB_WORKSPACE/tests/fixtures/files/loop - simple.docx');
+            if (doc.tags().length !== 3) throw new Error('the tags are not listed');
+            console.log('@easytemplate/node', engine.version, engine.libraryPath);
+          "
+          npm install ../npm-tarballs/easytemplate-cli-linux-x64-*.tgz ../npm-tarballs/easytemplate-cli-[0-9]*.tgz > /dev/null
+          version="$(npx easytemplate version)"
+          echo "@easytemplate/cli $version"
+          [[ "$version" == "$VERSION" ]]
+
+      - name: Release archives
+        run: |
+          mkdir -p artifacts/release
+          cd artifacts
+          for folder in download/native-*; do
+            rid="${folder#download/native-}"
+            (cd "$folder" && zip -qr "../../release/easytemplate-native-$VERSION-$rid.zip" .)
+          done
+          for folder in download/cli-*; do
+            rid="${folder#download/cli-}"
+            chmod +x "$folder"/easytemplate 2>/dev/null || true
+            if [[ "$rid" == win-* ]]; then
+              (cd "$folder" && zip -qr "../../release/easytemplate-cli-$VERSION-$rid.zip" .)
+            else
+              tar -czf "release/easytemplate-cli-$VERSION-$rid.tar.gz" -C "$folder" .
+            fi
+          done
+          (cd download/android-jniLibs && zip -qr "../../release/easytemplate-android-$VERSION-jniLibs.zip" .)
+          (cd download/wasm && zip -qr "../../release/easytemplate-wasm-$VERSION.zip" .)
+          cp download/wheel-*/*.whl release/
+          cp nuget/*.nupkg release/
+          cp npm-tarballs/*.tgz release/
+          cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: artifacts/release
+          if-no-files-found: error
+
+  # ---- Publishing rehearsal (every run that does not publish) ----------------------------------------------------
+  # The publish steps against throwaway registries, then each package installed from its registry and used, the way a
+  # user gets it: npm (Verdaccio), PyPI (pypiserver), NuGet (a local feed) and a draft GitHub release that is deleted
+  # again. What only the real registries can check is their trust in this workflow (CONTRIBUTING.md).
+
+  rehearsal:
+    name: publish rehearsal
+    needs: [version, packages]
+    if: needs.version.outputs.publish != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TEMPLATE: ${{ github.workspace }}/tests/fixtures/files/simple.docx
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: npm, through a registry
+        run: |
+          npm install -g npm@11 verdaccio@6 > /dev/null
+          # Verdaccio's default body limit (10 MB) is far below npmjs.org's. A package is sent base64-encoded: about
+          # 15 MB for a platform package (11 MB packed, 27 MB unpacked), so 200 MB leaves ample room.
+          config="$RUNNER_TEMP/verdaccio.yaml"
+          printf '%s\n' "storage: $RUNNER_TEMP/verdaccio-storage" 'max_body_size: 200mb' \
+            'auth:' '  htpasswd:' "    file: $RUNNER_TEMP/verdaccio-htpasswd" \
+            'uplinks:' '  npmjs:' '    url: https://registry.npmjs.org/' \
+            'packages:' "  '**':" '    access: $all' '    publish: $authenticated' '    proxy: npmjs' \
+            'log: { type: stdout, format: pretty, level: warn }' > "$config"
+          verdaccio --config "$config" --listen 4873 > "$RUNNER_TEMP/verdaccio.log" 2>&1 &
+          for i in $(seq 60); do curl -fs http://localhost:4873/-/ping > /dev/null && break; sleep 1; done
+          token=$(curl -fs -X PUT -H 'content-type: application/json' -d '{"name":"rehearsal","password":"rehearsal-password"}' \
+            http://localhost:4873/-/user/org.couchdb.user:rehearsal | python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          npm config set //localhost:4873/:_authToken "$token"
+          npm config set registry http://localhost:4873/
+          bash eng/publish-npm.sh release ci
+          app="$RUNNER_TEMP/npm-app" && mkdir -p "$app" && cd "$app" && npm init -y > /dev/null
+          npm install "@easytemplate/node@$VERSION" "@easytemplate/wasm@$VERSION"
+          ls node_modules/@easytemplate
+          node --input-type=module -e "
+            import { EasyTemplate } from '@easytemplate/node';
+            const engine = EasyTemplate.load();
+            using doc = engine.open(process.env.TEMPLATE);
+            using filled = engine.open(doc.process({ simple_prop: 'rehearsed' }));
+            if (filled.text() !== 'rehearsed') throw new Error('unexpected text: ' + filled.text());
+            if (!engine.libraryPath.includes('node-linux-x64')) throw new Error('library not from its platform package: ' + engine.libraryPath);
+            console.log('@easytemplate/node', engine.version, 'from', engine.libraryPath);
+          "
+
+      - name: npm command line, through npx
+        run: |
+          # The registry is still the Verdaccio of the step before. From an empty folder, npx fetches @easytemplate/cli
+          # and, as its optional dependency, the linux-x64 binary.
+          dir="$RUNNER_TEMP/npx-app" && mkdir -p "$dir" && cd "$dir"
+          npx -y "@easytemplate/cli@$VERSION" process "$TEMPLATE" --set simple_prop=rehearsed -o out.docx
+          text="$(npx -y "@easytemplate/cli@$VERSION" text out.docx)"
+          [[ "$text" == rehearsed ]] || { echo "::error::unexpected text: $text"; exit 1; }
+          # The binary came from the registry, through the optional dependency: npx's cache has both packages.
+          ls "$(npm config get cache)"/_npx/*/node_modules/@easytemplate
+          ls "$(npm config get cache)"/_npx/*/node_modules/@easytemplate/cli-linux-x64/easytemplate
+
+      - name: PyPI, through a package index
+        run: |
+          python -m pip install --quiet pypiserver twine passlib
+          mkdir -p "$RUNNER_TEMP/pypi"
+          pypi-server run -p 8080 -a . -P . --disable-fallback "$RUNNER_TEMP/pypi" > "$RUNNER_TEMP/pypi.log" 2>&1 &
+          for i in $(seq 60); do curl -fs http://localhost:8080/ > /dev/null && break; sleep 1; done
+          python -m twine upload --non-interactive --repository-url http://localhost:8080/ -u rehearsal -p rehearsal release/*.whl
+          python -m venv "$RUNNER_TEMP/venv"
+          pyversion=$(ls release/easytemplate-*-py3-none-manylinux_2_28_x86_64.whl | sed -E 's/.*easytemplate-([^-]+)-py3.*/\1/')
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --index-url http://localhost:8080/simple/ "easytemplate==$pyversion"
+          "$RUNNER_TEMP/venv/bin/python" -c "
+          import os, easytemplate
+          with easytemplate.Document.open(os.environ['TEMPLATE']) as doc:
+              docx = doc.process({'simple_prop': 'rehearsed'})
+          with easytemplate.Document.open(docx) as doc:
+              assert doc.text() == 'rehearsed', doc.text()
+          assert '_lib' in easytemplate.library_path(), easytemplate.library_path()
+          print('easytemplate', easytemplate.version(), 'from', easytemplate.library_path())
+          "
+
+      - name: NuGet, through a feed
+        run: |
+          feed="$RUNNER_TEMP/feed" && mkdir -p "$feed"
+          for package in release/*.nupkg; do dotnet nuget push "$package" --source "$feed"; done
+          app="$RUNNER_TEMP/dotnet-app" && mkdir -p "$app" && cd "$app"
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<configuration><packageSources><clear />' \
+            "<add key=\"rehearsal\" value=\"$feed\" />" '<add key="nuget.org" value="https://api.nuget.org/v3/index.json" />' \
+            '</packageSources></configuration>' > nuget.config
+          echo '{ "sdk": { "version": "11.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet new console --framework net11.0 > /dev/null
+          dotnet add package Easy.Template.XCS --version "$VERSION" > /dev/null
+          printf '%s\n' 'using Easy.Template.XCS;' \
+            'var handler = new TemplateHandler();' \
+            'var template = File.ReadAllBytes(Environment.GetEnvironmentVariable("TEMPLATE")!);' \
+            'var docx = await handler.ProcessAsync(template, new { simple_prop = "rehearsed" });' \
+            'var text = await handler.GetTextAsync(docx);' \
+            'Console.WriteLine($"Easy.Template.XCS {TemplateHandler.Version}: {text}, {docx.Length} bytes");' \
+            'return text == "rehearsed" ? 0 : 1;' > Program.cs
+          dotnet run
+          dotnet tool install Easy.Template.XCS.Cli --version "$VERSION" --tool-path "$RUNNER_TEMP/tools" --add-source "$feed"
+          "$RUNNER_TEMP/tools/easytemplate" tags "$TEMPLATE"
+
+      - name: GitHub release, as a draft deleted again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="rehearsal-$GITHUB_RUN_ID"
+          trap 'gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag > /dev/null 2>&1 || true' EXIT
+          gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Rehearsal $VERSION" --notes "Created and deleted by the release workflow's rehearsal."
+          files=$(ls release | wc -l)
+          assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
+          echo "draft release with $assets of $files files"
+          [[ "$assets" == "$files" ]]
+
+  # ---- Publishing (tags only) -----------------------------------------------------------------------------------
+
+  nuget:
+    name: publish NuGet
+    needs: [version, packages]
+    # Opt-in: set the repository variable NUGET_USER once nuget.org trusts this workflow.
+    if: needs.version.outputs.publish == 'true' && vars.NUGET_USER != ''
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - run: dotnet nuget push "release/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 900
+
+  npm:
+    name: publish npm
+    needs: [version, packages]
+    # Opt-in: set the repository variable PUBLISH_NPM to true once the @easytemplate scope is set up.
+    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_NPM == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # Trusted publishing: npm exchanges this job's OpenID Connect token for a short-lived one, per package, so every
+      # package needs the trusted publisher on npmjs.com (eduardpaul/easy-template-xcs, release.yml, environment release). When
+      # one does not have it, npm says only ENEEDAUTH.
+      - name: Publish (platform packages first, then @easytemplate/node, @easytemplate/wasm and @easytemplate/cli)
+        run: |
+          npm install -g npm@11
+          tag=latest
+          [[ "${{ needs.version.outputs.version }}" == *-* ]] && tag=next
+          bash eng/publish-npm.sh release "$tag" --provenance
+
+  pypi:
+    name: publish PyPI
+    needs: [version, packages]
+    # Opt-in: set the repository variable PUBLISH_PYPI to true once PyPI trusts this workflow.
+    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - run: mkdir dist && cp release/*.whl dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github:
+    name: GitHub release
+    needs: [version, packages, nuget, npm, pypi]
+    # Every tag gets its GitHub release, with or without the registries: a registry that is not set up is skipped, one
+    # that fails stops the release.
+    if: >-
+      !cancelled() && needs.version.outputs.publish == 'true' && needs.packages.result == 'success'
+      && needs.nuget.result != 'failure' && needs.npm.result != 'failure' && needs.pypi.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          [[ "${{ needs.version.outputs.version }}" == *-* ]] && prerelease="--prerelease"
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Easy.Template.XCS ${{ needs.version.outputs.version }}" --generate-notes $prerelease
+
+  # Once a release is out, main names it: Directory.Build.props and every manifest, so the demos of samples/packages
+  # on main install the packages that now exist. Only after npm published them, and not for pre-releases. A push with the workflow's own token starts no workflow, so this commit runs
+  # no CI; it changes nothing but version numbers.
+  main-version:
+    name: version on main
+    needs: [version, npm, github]
+    if: >-
+      !cancelled() && needs.github.result == 'success' && needs.npm.result == 'success'
+      && !contains(needs.version.outputs.version, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Commit the version to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Retried in case main moves between the fetch and the push.
+          for attempt in 1 2 3; do
+            git fetch --quiet origin main
+            git reset --quiet --hard origin/main
+            current="$(node eng/set-version.mjs --print)"
+            if [[ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n1)" != "$VERSION" ]]; then
+              echo "main is at $current already, after $VERSION; nothing to do."
+              exit 0
+            fi
+            node eng/set-version.mjs --release "$VERSION"
+            node eng/set-version.mjs --check
+            if git diff --quiet; then
+              echo "main is at $VERSION already."
+              exit 0
+            fi
+            git commit --quiet -am "Release $VERSION" -m "Directory.Build.props and every manifest at $VERSION, written by the release workflow after v$VERSION was published."
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main moved; trying again."
+          done
+          exit 1

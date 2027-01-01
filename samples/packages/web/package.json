@@ -1,0 +1,13 @@
+{
+  "name": "easytemplate-web-demo",
+  "private": true,
+  "type": "module",
+  "description": "A template filled in the browser with the published @easytemplate/wasm package.",
+  "scripts": {
+    "start": "node serve.mjs",
+    "check": "node serve.mjs --check"
+  },
+  "dependencies": {
+    "@easytemplate/wasm": "1.0.0"
+  }
+}

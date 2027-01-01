@@ -1,0 +1,35 @@
+[project]
+name = "easytemplate"
+version = "1.0.0"
+description = "Generate Word documents (.docx) from templates, without Word: text, loops, conditions, images, links and raw XML."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Eduard Paul" }]
+keywords = ["docx", "word", "template", "office", "openxml", "document", "generator", "report", "easy-template-x"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Office Suites",
+    "Topic :: Text Processing",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/eduardpaul/easy-template-xcs"
+Repository = "https://github.com/eduardpaul/easy-template-xcs"
+Issues = "https://github.com/eduardpaul/easy-template-xcs/issues"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# A platform wheel carries the native library in easytemplate/_lib/ (tools/build_wheel.py puts it there; setup.py then
+# tags the wheel for that platform).
+easytemplate = ["py.typed", "_lib/*"]

@@ -1,40 +1,42 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    The template engine, on top of the Open XML SDK. It runs unchanged on CoreCLR, Native AOT
+    (Easy.Template.XCS.Native) and Mono in the browser (Easy.Template.XCS.Wasm).
+  -->
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <RootNamespace>Easy.Template.XCS</RootNamespace>
-    <AssemblyName>Easy.Template.XCS</AssemblyName>
-    <Version>1.0.0</Version>
-    <Copyright>Easy.Template.XCS</Copyright>
-    <Company>Easy.Template.XCS</Company>
-    <Authors>alonrbar and easy-template-x contributors; Eduard Paul Lakida</Authors>
-    <PackageProjectUrl>https://github.com/eduardpaul/easy-template-xcs</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/eduardpaul/easy-template-xcs</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EasyTemplateRunsOnMono>true</EasyTemplateRunsOnMono>
+    <!-- Turns on the trim, single-file and AOT analyzers; their warnings are build errors. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Not every public member is documented yet. -->
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <!-- Public names and signatures that existing callers use: a namespace called Loop, parameter names, instance methods. -->
+    <NoWarn>$(NoWarn);CA1716;CA1725;CA1822</NoWarn>
 
+    <IsPackable>true</IsPackable>
+    <PackageId>Easy.Template.XCS</PackageId>
+    <Description>Generate docx documents from templates. .NET port of easy-template-x (https://github.com/alonrbar/easy-template-x). Trim, Native AOT and WebAssembly safe.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The license file, not the expression: it carries both copyright notices and the attribution. -->
+    <PackageLicenseExpression />
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-
-    <PackageId>Easy.Template.XCS</PackageId>
-    <IsPackable>true</IsPackable>
-    <PackageTags>Word;docx;Templates;Document;OpenXml</PackageTags>
-    <Description>Generate docx documents from templates. .NET port of easy-template-x (https://github.com/alonrbar/easy-template-x).</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.401" PrivateAssets="All" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
-    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="$(RepositoryRoot)README.md" Pack="true" PackagePath="" />
+    <None Include="$(RepositoryRoot)LICENSE" Pack="true" PackagePath="" />
     <InternalsVisibleTo Include="Easy.Template.XCS.Test" />
   </ItemGroup>
 

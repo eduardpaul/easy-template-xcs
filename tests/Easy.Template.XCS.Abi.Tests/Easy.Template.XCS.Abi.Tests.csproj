@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Keeps the C ABI honest: the header, the exports of the native library, the status codes and the generated
+    binding files must all say the same thing.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Easy.Template.XCS.Native\Easy.Template.XCS.Native.csproj" />
+    <ProjectReference Include="..\..\tools\Easy.Template.XCS.AbiGen\Easy.Template.XCS.AbiGen.csproj" />
+  </ItemGroup>
+
+</Project>

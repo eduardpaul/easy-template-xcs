@@ -1,0 +1,55 @@
+{
+  "name": "@easytemplate/node",
+  "version": "1.0.0",
+  "description": "Generate Word documents (.docx) from templates in Node.js: text, loops, conditions, images, links and raw XML, without Word.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardpaul/easy-template-xcs.git",
+    "directory": "bindings/node"
+  },
+  "homepage": "https://github.com/eduardpaul/easy-template-xcs#readme",
+  "bugs": {
+    "url": "https://github.com/eduardpaul/easy-template-xcs/issues"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "docx",
+    "word",
+    "template",
+    "office",
+    "openxml",
+    "document",
+    "generator",
+    "report",
+    "easy-template-x"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "koffi": "3.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

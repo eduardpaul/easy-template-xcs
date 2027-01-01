@@ -1,0 +1,67 @@
+<Project>
+
+  <!--
+    easytemplate: the command line: fill a template, list its tags, read its text and XML.
+
+      dotnet publish src/Easy.Template.XCS.Cli -c Release -r <rid>    one native binary, no .NET needed: artifacts/cli/<rid>/
+      dotnet pack src/Easy.Template.XCS.Cli -c Release                the .NET tool: dotnet tool install -g Easy.Template.XCS.Cli
+
+    The SDK is imported explicitly for the same reason as in Easy.Template.XCS.Native: the binary is called "easytemplate", and
+    naming the assembly so would rename every reference to it; only the linked binary gets the short name.
+  -->
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <!-- The .NET tool also runs on .NET 10; the native binary (dotnet publish -r) is built for .NET 11 only. -->
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == ''" />
+    <TargetFrameworks Condition="'$(RuntimeIdentifier)' == ''">net11.0;net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Easy.Template.XCS.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StripSymbols>true</StripSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <CliBinaryName>easytemplate</CliBinaryName>
+    <CliDistDir>$(ArtifactsPath)\cli\$(RuntimeIdentifier)\</CliDistDir>
+
+    <!-- Also a .NET tool, framework-dependent (needs the .NET 10 or 11 runtime); PublishAot applies to dotnet publish -r. -->
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>$(CliBinaryName)</ToolCommandName>
+    <PackageId>Easy.Template.XCS.Cli</PackageId>
+    <Description>easytemplate: command line to generate Word documents (.docx) from templates and JSON data, without Word.</Description>
+    <PackageTags>$(PackageTags);cli</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Easy.Template.XCS.Interop\Easy.Template.XCS.Interop.csproj" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <InternalsVisibleTo Include="Easy.Template.XCS.Interop.Tests" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <!--
+    The native binary is "easytemplate" (see the comment at the top). Set after the ILCompiler targets. (Not conditioned on
+    NativeBinaryExt, as in Easy.Template.XCS.Native: an executable has no extension outside Windows.)
+  -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and '$(PublishAot)' == 'true' and '$(NativeOutputPath)' != ''">
+    <NativeBinary>$(NativeOutputPath)$(CliBinaryName)$(NativeBinaryExt)</NativeBinary>
+    <_LinkNativeOutputs>$(NativeBinary)</_LinkNativeOutputs>
+  </PropertyGroup>
+
+  <!-- artifacts/cli/<rid>/: the binary, what a release archive holds. -->
+  <Target Name="CopyCliToDist" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' != '' and '$(PublishAot)' == 'true'">
+    <Error Condition="!Exists('$(NativeBinary)')" Text="The easytemplate binary was not linked at $(NativeBinary); see the end of Easy.Template.XCS.Cli.csproj." />
+    <ItemGroup>
+      <_CliDistFile Include="$(NativeBinary)" />
+    </ItemGroup>
+    <RemoveDir Directories="$(CliDistDir)" />
+    <Copy SourceFiles="@(_CliDistFile)" DestinationFolder="$(CliDistDir)" />
+    <Message Importance="high" Text="easytemplate -> $(CliDistDir)" />
+  </Target>
+
+</Project>

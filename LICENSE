@@ -34,5 +34,5 @@ Portions of this repository derive directly from easy-template-x, including:
   - The overall design, algorithms and API surface of the library.
   - Source code comments carried over from the original implementation.
   - The test fixture documents and image resources under
-    src/Easy.Template.XCS.Test/Fixtures/, which are copied verbatim from the
+    tests/fixtures/files/ and tests/fixtures/res/, which are copied verbatim from the
     easy-template-x test suite.

@@ -174,7 +174,7 @@ public static class TagOptionsParser
                     case 'u':
                         if (Position + 4 > text.Length)
                             throw new FormatException("Invalid unicode escape sequence");
-                        sb.Append((char)int.Parse(text.Substring(Position, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                        sb.Append((char)int.Parse(text.AsSpan(Position, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
                         Position += 4;
                         break;
                     default: sb.Append(escaped); break;

@@ -1,0 +1,26 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Easy.Template.XCS/Easy.Template.XCS.csproj" />
+    <Project Path="src/Easy.Template.XCS.Cli/Easy.Template.XCS.Cli.csproj" />
+    <Project Path="src/Easy.Template.XCS.Interop/Easy.Template.XCS.Interop.csproj" />
+    <Project Path="src/Easy.Template.XCS.Native/Easy.Template.XCS.Native.csproj" />
+    <Project Path="src/Easy.Template.XCS.Wasm/Easy.Template.XCS.Wasm.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Easy.Template.XCS.Test/Easy.Template.XCS.Test.csproj" />
+    <Project Path="tests/Easy.Template.XCS.Interop.Tests/Easy.Template.XCS.Interop.Tests.csproj" />
+    <Project Path="tests/Easy.Template.XCS.Abi.Tests/Easy.Template.XCS.Abi.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Easy.Template.XCS.AbiGen/Easy.Template.XCS.AbiGen.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="include/easytemplate.h" />
+    <File Path="README.md" />
+    <File Path="CONTRIBUTING.md" />
+  </Folder>
+</Solution>

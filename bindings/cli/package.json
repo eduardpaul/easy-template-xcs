@@ -1,0 +1,38 @@
+{
+  "name": "@easytemplate/cli",
+  "version": "1.0.0",
+  "description": "The easytemplate command line, as a native binary for your platform: generate Word documents (.docx) from templates and JSON data. No Word or .NET needed.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardpaul/easy-template-xcs.git",
+    "directory": "bindings/cli"
+  },
+  "homepage": "https://github.com/eduardpaul/easy-template-xcs/blob/main/src/Easy.Template.XCS.Cli/README.md",
+  "bugs": {
+    "url": "https://github.com/eduardpaul/easy-template-xcs/issues"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "easytemplate": "bin/easytemplate.js"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "docx",
+    "word",
+    "template",
+    "office",
+    "openxml",
+    "document",
+    "generator",
+    "cli",
+    "easy-template-x"
+  ]
+}
