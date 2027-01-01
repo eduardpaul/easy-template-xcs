@@ -131,7 +131,7 @@ The tag must not be older than the version on `main`. `.github/workflows/release
 3. publishes to NuGet, npm and PyPI, then creates the GitHub release with every file attached;
 4. commits the version to `main` once npm has it, and not for pre-releases.
 
-`.github/workflows/packages.yml` (**Published packages**) then waits until the registries serve the new version, and
+Once all three registries are switched on (below), `.github/workflows/packages.yml` (**Published packages**) then waits until the registries serve the new version, and
 runs the demos of `samples/packages` with the published packages on every platform.
 
 Every push to `main` runs steps 1 and 2 as a dry run (version `<next patch>-ci.<run>`), and rehearses the publish steps

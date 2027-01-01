@@ -25,10 +25,12 @@ env:
 jobs:
   version:
     name: version
-    # After a release: only a tag's run that succeeded (main's dry runs publish nothing).
+    # After a release: only a tag's run that succeeded (main's dry runs publish nothing), and only once every registry
+    # is switched on (CONTRIBUTING.md): until then there is nothing to install.
     if: >-
       github.event_name == 'workflow_dispatch'
-      || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+      || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v')
+      && vars.NUGET_USER != '' && vars.PUBLISH_NPM == 'true' && vars.PUBLISH_PYPI == 'true')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
